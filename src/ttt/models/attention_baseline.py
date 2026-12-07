@@ -1,0 +1,1 @@
+# Заглушка: baseline attention model.

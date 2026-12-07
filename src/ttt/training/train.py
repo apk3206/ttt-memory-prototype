@@ -1,0 +1,1 @@
+# Заглушка: training entry point.

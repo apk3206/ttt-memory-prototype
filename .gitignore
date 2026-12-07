@@ -190,3 +190,21 @@ prototype/data/
 prototype/kaggle_upload/
 **/*.pt
 prototype/checkpoints/**/last/
+
+# ttt-llm-project data, checkpoints and large binaries
+data/*
+!data/**/
+!data/examples/
+!data/examples/**
+checkpoints/
+**/checkpoints/
+*.ckpt
+*.pth
+*.safetensors
+*.bin
+*.onnx
+*.pkl
+*.pickle
+*.npz
+*.npy
+*.parquet

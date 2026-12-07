@@ -1,0 +1,1 @@
+# Заглушка: TTT linear model.
