@@ -1,1 +1,20 @@
-# Заглушка конфигурации TTT linear.
+# Первый эксперимент Phase 1: TTT-Linear 30M from scratch.
+model: ttt_linear
+vocab_size: 8000
+hidden_size: 512
+intermediate_size: 1536
+num_layers: 8
+num_heads: 8
+ttt_mini_batch: 16
+ttt_base_lr: 1.0
+seq_len: 256
+batch_size: 2
+grad_accum: 2
+epochs: 10
+optimizer: adamw
+lr: 0.0003
+weight_decay: 0.1
+dropout: 0.1
+precision: fp16
+seed: 42
+dataset: roneneldan/TinyStories

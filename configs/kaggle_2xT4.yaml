@@ -1,1 +1,8 @@
-# Общие batch size, sequence length и precision для Kaggle 2xT4.
+# Общие настройки Kaggle 2xT4.
+accelerator: 2xT4
+batch_size: 2
+grad_accum: 2
+seq_len: 256
+precision: fp16
+workers: 0
+internet: true

@@ -1,0 +1,26 @@
+{
+  "dataset": {
+    "id": "roneneldan/TinyStories",
+    "revision": "main",
+    "license": "CDLA-Sharing-1.0; review the upstream dataset card before use."
+  },
+  "sampling": "first complete stories from each streamed official split; deterministic for a fixed revision",
+  "splits": {
+    "train": {
+      "source_split": "train",
+      "file": "train.jsonl",
+      "target_bytes": 104857600,
+      "written_bytes": 104857311,
+      "story_count": 114582,
+      "sha256": "12e631a9c469b7b459588288a94bc4263fb3e004c49a7b27720b03b7b8af3726"
+    },
+    "validation": {
+      "source_split": "validation",
+      "file": "validation.jsonl",
+      "target_bytes": 10485760,
+      "written_bytes": 10485105,
+      "story_count": 12150,
+      "sha256": "9c09e338b0b91cf1168594f13d3ac8c710d2016f7281bacb88c3f1af4097958d"
+    }
+  }
+}
