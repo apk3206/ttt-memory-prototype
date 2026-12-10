@@ -1,0 +1,7 @@
+torch>=2.5,<2.8
+numpy>=2.0,<3.0
+pyyaml>=6.0,<7.0
+tokenizers>=0.21,<0.22
+datasets>=3.0,<4.0
+tqdm>=4.66,<5.0
+matplotlib>=3.8,<4.0

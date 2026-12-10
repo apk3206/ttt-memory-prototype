@@ -71,7 +71,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--from-scratch",
         action="store_true",
-        help="Ignore --resume. Required for Phase 1 TTT-Linear (do not load attention weights).",
+        help="Train a new TTT-Linear run. Refuses --resume so attention last.pt cannot be loaded.",
     )
     parser.add_argument("--vocab-size", type=int, default=8000)
     parser.add_argument("--seed", type=int, default=42)
@@ -179,6 +179,8 @@ def save_ckpt(path: Path, model: CausalLM, optimizer: torch.optim.Optimizer, ste
 
 def main() -> None:
     args = parse_args()
+    if args.from_scratch and args.resume:
+        raise SystemExit("--from-scratch cannot be combined with --resume. TTT-Linear starts with new weights.")
     if args.out is None:
         args.out = Path("checkpoints/ttt-linear-30m" if args.mixer == "ttt_linear" else "checkpoints/baseline-30m")
     random.seed(args.seed)
@@ -211,6 +213,15 @@ def main() -> None:
         betas=(0.9, args.beta2),
     )
     model = CausalLM(model_cfg).to(device)
+    if args.mixer == "ttt_linear":
+        prior_path = args.data.parent.parent / "tokenizer" / "keep_prior.npy"
+        if not prior_path.exists():
+            prior_path = Path("data/tokenizer/keep_prior.npy")
+        if prior_path.exists():
+            model.load_keep_prior(prior_path)
+            print(f"loaded NLTK/Gensim keep prior {prior_path}", flush=True)
+        else:
+            print("no keep_prior.npy; TTT write starts uniform until build_keep_prior.py", flush=True)
     optimizer = build_optimizer(
         model,
         train_cfg.optimizer,
@@ -228,23 +239,13 @@ def main() -> None:
 
     start_step = 0
     start_epoch = 0
-    resume_path = None if args.from_scratch else args.resume
-    if args.from_scratch and args.resume:
-        print(f"--from-scratch set; ignoring --resume {args.resume}", flush=True)
-    if resume_path and resume_path.exists():
-        resume_s = str(resume_path).replace("\\", "/").lower()
-        if args.mixer == "ttt_linear" and "baseline-30m" in resume_s:
-            raise RuntimeError(
-                f"Refusing to resume {resume_path} into TTT-Linear. "
-                "Phase 1 trains from scratch. Attention weights stay in checkpoints/baseline-30m."
-            )
-        blob = load_ckpt(resume_path, map_location=device)
+    if args.resume and args.resume.exists():
+        blob = load_ckpt(args.resume, map_location=device)
         saved_cfg = blob["config"]
         if getattr(saved_cfg, "mixer", model_cfg.mixer) != model_cfg.mixer:
             raise RuntimeError(
                 f"Checkpoint mixer={getattr(saved_cfg, 'mixer', '?')} cannot resume into mixer={model_cfg.mixer}. "
-                "Attention weights go in checkpoints/baseline-30m; TTT-Linear uses checkpoints/ttt-linear-30m. "
-                "Phase 1: pass --from-scratch (do not load attn last.pt)."
+                "Attention weights go in checkpoints/baseline-30m; TTT-Linear uses checkpoints/ttt-linear-30m."
             )
         if (
             saved_cfg.hidden_size != model_cfg.hidden_size
@@ -252,7 +253,7 @@ def main() -> None:
             or saved_cfg.vocab_size != model_cfg.vocab_size
         ):
             raise RuntimeError(
-                f"Checkpoint {resume_path} is a different model size. "
+                f"Checkpoint {args.resume} is a different model size. "
                 "30M training writes to checkpoints/baseline-30m; do not resume the old 17M run."
             )
         model.load_state_dict(blob["model"])
@@ -266,7 +267,7 @@ def main() -> None:
             if group.get("weight_decay", 0.0) > 0.0:
                 group["weight_decay"] = train_cfg.weight_decay
         print(
-            f"Resumed {resume_path} at step {start_step} epoch={start_epoch} "
+            f"Resumed {args.resume} at step {start_step} epoch={start_epoch} "
             f"weight_decay={train_cfg.weight_decay} dropout={train_cfg.dropout} "
             f"betas={train_cfg.betas}"
         )
@@ -308,33 +309,17 @@ def main() -> None:
         "metrics": ["loss", "perplexity", "entropy", "unique_preds", "token_match"],
         "do_not_use": ["class accuracy", "SMOTE", "ROC-AUC"],
         "collapse_rule": "flag only if entropy<1.2 and (top1_mass>0.9 or token_match>0.85)",
-        "resumed_from": str(resume_path) if resume_path else None,
+        "resumed_from": str(args.resume) if args.resume else None,
         "start_step": start_step,
-        "from_scratch": bool(args.from_scratch) or resume_path is None,
-        "comparison_baseline": {
-            "mixer": "attn",
-            "val_ppl": 5.23,
-            "note": "epoch-7 first-run snapshot; not epoch-19 last.pt (PPL 7.00)",
-        },
     }
-    if not (resume_path and run_path.exists()):
+    if not (args.resume and run_path.exists()):
         run_path.write_text(json.dumps(run_info, indent=2) + "\n", encoding="utf-8")
-    if args.from_scratch and log_path.exists() and start_step == 0:
-        bak = args.out / "metrics.prev.jsonl"
-        log_path.replace(bak)
-        print(f"Phase 1 from scratch: moved previous metrics to {bak}", flush=True)
     print(
         f"params={model.param_count():,} mixer={args.mixer} opt={train_cfg.optimizer} "
         f"wd={train_cfg.weight_decay} dropout={train_cfg.dropout} "
         f"device={device} amp={amp} epochs={train_cfg.epochs} out={args.out} "
         f"chunks/epoch={len(train_set)} opt_steps/epoch={opt_steps_per_epoch}"
     )
-    if args.mixer == "ttt_linear" and start_step == 0:
-        print(
-            "Phase 1: TTT-Linear 30M from scratch. Report vs attention val PPL 5.23 "
-            "(old snapshot), not vs epoch-19 last.pt.",
-            flush=True,
-        )
     if args.min_params and model.param_count() < args.min_params:
         raise RuntimeError(
             f"Model is {model.param_count()} params; expected at least {args.min_params} "

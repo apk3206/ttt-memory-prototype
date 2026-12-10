@@ -1,0 +1,36 @@
+# Locked 30M Attention Baseline (Gate G0 Yardstick)
+model:
+  vocab_size: 8000
+  hidden_size: 512
+  intermediate_size: 1536
+  num_layers: 8
+  num_heads: 8
+  max_seq_len: 512
+  pos_encoding: rope        # rope (matches existing baseline-30m ckpt) | sincos
+  rope_theta: 10000.0
+  rms_norm_eps: 1.0e-6
+  dropout: 0.1
+  mixer: attn
+
+train:
+  seq_len: 256
+  batch_size: 2
+  grad_accum: 2
+  epochs: 10
+  lr: 3.0e-4
+  min_lr_ratio: 0.1
+  weight_decay: 0.1
+  betas: [0.9, 0.95]
+  warmup_ratio: 0.03
+  grad_clip: 1.0
+  optimizer: adamw
+  eval_batches: 64
+  seed: 42
+  amp: auto
+
+data:
+  train_path: prototype/data/tinystories-v2/train.npy
+  val_path: prototype/data/tinystories-v2/validation.npy
+  tokenizer_path: prototype/data/tokenizer/tokenizer.json
+
+out_dir: checkpoints/baseline_attn_30m

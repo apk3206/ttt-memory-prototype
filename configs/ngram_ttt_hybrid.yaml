@@ -1,0 +1,14 @@
+# Phase 2 (Week 4: Dec 28 - Jan 3): n-gram + TTT-Linear hybrid (time-boxed after Gate G1)
+model:
+  vocab_size: 8000
+  hidden_size: 512
+  intermediate_size: 1536
+  num_layers: 8
+  num_heads: 8
+  max_seq_len: 512
+  pos_encoding: rope
+  mixer: ngram_ttt_hybrid
+  ttt_mini_batch: 16
+  ttt_base_lr: 1.0
+  ngram_order: 2
+  ngram_vocab_cap: 8000

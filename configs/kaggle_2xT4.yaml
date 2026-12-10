@@ -1,0 +1,8 @@
+# Shared Kaggle 2x T4 (16 GB VRAM each, Turing sm_75: fp16 only, no bf16)
+train:
+  seq_len: 256
+  batch_size: 4
+  grad_accum: 2
+  amp: fp16
+  grad_clip: 1.0
+  num_workers: 2

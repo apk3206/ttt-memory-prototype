@@ -25,10 +25,28 @@ class CausalLM(nn.Module):
         elif isinstance(module, nn.Embedding):
             nn.init.normal_(module.weight, mean=0.0, std=0.02)
 
+    def load_keep_prior(self, path) -> None:
+        import numpy as np
+
+        prior = torch.from_numpy(np.load(path)).float()
+        loaded = 0
+        for block in self.blocks:
+            mixer = block.mixer
+            if not hasattr(mixer, "keep_prior"):
+                continue
+            if mixer.keep_prior.numel() != prior.numel():
+                raise RuntimeError(
+                    f"keep prior length {prior.numel()} != vocab {mixer.keep_prior.numel()}"
+                )
+            mixer.keep_prior.copy_(prior.to(mixer.keep_prior.device))
+            loaded += 1
+        if loaded == 0:
+            raise RuntimeError("This checkpoint has no TTT selective mixers to receive the keep prior.")
+
     def forward(self, input_ids: torch.Tensor) -> torch.Tensor:
         x = self.embed(input_ids)
         for block in self.blocks:
-            x = block(x)
+            x = block(x, input_ids)
         return self.lm_head(self.norm(x))
 
     def loss(self, input_ids: torch.Tensor) -> torch.Tensor:

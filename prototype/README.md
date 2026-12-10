@@ -2,24 +2,11 @@
 
 Causal language modeling on TinyStories (not classification). A 99% one-class score is a **collapsed** model, not a success.
 
-## Status (7 Sep 2026)
+## Status (5 Sep 2026)
 
-Attention 30M continue-fit **epochs 10–19** is **closed**. Full `metrics.jsonl` matches `run.json` (resume step 101937, last step **345367**). Last val PPL **7.00**, best tick **6.54**, collapse off. That is **worse** than the earlier epoch-7 snapshot (**PPL 5.23**). Details in `RESULTS.md`.
+See `RESULTS.md`. The folder `checkpoints/baseline-30m` (workspace root) is the **epoch-8** attention run: val PPL **~5.45**, token match **~59%**, not collapsed. Weights may be an unzipped folder `last/last/`; pack with `scripts/pack_ckpt.py` before loading on Windows.
 
-**Phase 1 (now):** matched **TTT-Linear 30M from scratch** on Kaggle T4. Report TTT vs **5.23**, not vs epoch-19 `last.pt`. Do not resume attention weights. Do not stretch `--epochs` on the epoch-19 file. Inner-loop η matches official TTT: `token_idx ⊗ (ttt_base_lr · σ(gate) / head_dim)`.
-
-## Phase 1 — TTT-Linear 30M
-
-Same width/depth/vocab as attention (~31M). Writes to `checkpoints/ttt-linear-30m`. Mixer is already in `tttmem/layers.py` (`TTTLinearMixer`); `train.py --mixer ttt_linear` refuses to load an attention checkpoint.
-
-Kaggle (preferred): new notebook, **GPU T4**, Internet ON. Dataset title **`ttt-phase1-src`** (never `prototype`). Upload `kaggle_upload/ttt-phase1-src.zip` from `python scripts/pack_kaggle_upload.py`. Notebook: `notebooks/kaggle_train_ttt_30m.ipynb`. Do **not** attach attention `last.pt`.
-
-```bash
-python scripts/train.py --mixer ttt_linear --epochs 10 --optimizer adamw --weight-decay 0.1 \
-  --dropout 0.1 --from-scratch --out checkpoints/ttt-linear-30m
-```
-
-After the run: download `checkpoints/ttt-linear-30m/`, then `python scripts/compare_metrics.py`. Colab copy: `notebooks/colab_train_ttt_30m.ipynb`.
+**Do next:** resume that checkpoint with `--epochs 20 --dropout 0.05 --weight-decay 0.1` (AdamW L2 stays 0.1). Then matched **TTT-Linear 30M**. Do not resume attention weights into TTT.
 
 ## 30M attention baseline
 
@@ -43,18 +30,36 @@ Open the Streamlit app to generate text and watch val curves. Sidebar switches a
 
 Old 17M checkpoints in `checkpoints/baseline/` and `checkpoints/ttt-linear/` are a different shape. Do not resume them into the 30M runs.
 
-## Cloud GPU: Kaggle
+## Next task: TTT-Linear 30M (Colab T4)
 
-Phase 1 notebook: `notebooks/kaggle_train_ttt_30m.ipynb`. The old `kaggle_train_30m.ipynb` is the finished attention continue-fit; do not start it again.
+Same width/depth/vocab as the attention run. Writes to `checkpoints/ttt-linear-30m`.
 
-1. Local: `python scripts/pack_kaggle_upload.py` writes `kaggle_upload/ttt-phase1-src.zip`. On Kaggle: **New Dataset**, title **`ttt-phase1-src`** (do **not** name it `prototype`). Upload **only that zip**, not the `prototype` folder. Do not add `last.pt`.
-2. New Notebook → upload `notebooks/kaggle_train_ttt_30m.ipynb` → **Add Input** that dataset.
+```bash
+python scripts/train.py --mixer ttt_linear --epochs 10 --optimizer adamw --out checkpoints/ttt-linear-30m
+```
+
+On Colab T4 open `notebooks/colab_train_ttt_30m.ipynb` (T4 GPU). Copy the new folder back next to `baseline-30m`. Then `python scripts/compare_metrics.py`.
+
+## Cloud GPU: Kaggle (use this, not Colab Drive)
+
+Kaggle notebooks: `notebooks/kaggle_train_30m.ipynb` (resume attention) and `notebooks/kaggle_train_ttt_30m.ipynb` (new TTT run).
+
+1. Create a Kaggle **Dataset** and upload `colab_upload.zip` + `checkpoints.zip` (the same two files already on Drive).
+2. New Notebook → upload `kaggle_train_30m.ipynb` → **Add Input** that dataset.
 3. Settings: **GPU T4**, **Internet ON**.
-4. Run all. Expect **Phase 1: TTT-Linear 30M from scratch** (no `Resumed ... attn`).
-5. **Save Version** with output so you can download `/kaggle/working/checkpoints/ttt-linear-30m/`.
+4. Run all. Expect `READY` then `Resumed ... step 31001`.
+5. **Save Version** with output so you can download `last.pt` from `/kaggle/working/checkpoints/baseline-30m/`.
 
-Do not use `notebooks/colab_train_30m.ipynb` on Kaggle (it mounts Google Drive). Cursor Cloud Agents are CPU VMs and cannot run this CUDA job.
+Do not use `notebooks/colab_train_30m.ipynb` on Kaggle (it mounts Google Drive).
 
-Colab copy of Phase 1: `notebooks/colab_train_ttt_30m.ipynb` (T4 GPU).
+Cursor Cloud Agents are CPU VMs. They cannot take over this CUDA training job.
 
-L2 is AdamW weight decay **0.1**. Raising it a lot makes weights smoother but **less** flexible and usually **worse** val loss. Do not add a second L2 term on the logits.
+Attention resume notebook: `notebooks/colab_train_30m.ipynb`.
+
+1. Runtime → Change runtime type → **T4 GPU**.
+2. Copy laptop `checkpoints/baseline-30m/last.pt` to Drive `MyDrive/ttt-prototype/checkpoints/baseline-30m/`.
+3. Zip current `prototype/` to `MyDrive/ttt-prototype/prototype.zip` (needed for `--weight-decay`).
+4. Run the notebook. Confirm resume of `last.pt`, `--epochs 10 --batch-size 2 --weight-decay 0.1`.
+5. After Colab prints `epoch=... step=...`, stop any laptop trainer.
+
+L2 is AdamW weight decay **0.1**. Raising it a lot makes weights smoother but **less** flexible and usually **worse** val loss while underfitting. Do not add a second L2 term on the logits.

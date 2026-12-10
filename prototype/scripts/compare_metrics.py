@@ -52,9 +52,6 @@ def fmt(row: dict) -> str:
     )
 
 
-LOCKED_ATTN_PPL = 5.23  # epoch-7 first-run snapshot; do not use epoch-19 last.pt (PPL 7.00)
-
-
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -76,13 +73,9 @@ def main() -> None:
     ttt = summarize("ttt_linear", load_val(args.ttt))
     print(fmt(attn))
     print(fmt(ttt))
-    print(f"locked attn report target: val PPL {LOCKED_ATTN_PPL:.2f} (epoch-7 snapshot, not continue-fit last.pt)")
-    if ttt.get("n"):
-        print(f"ttt last ppl vs locked 5.23: {ttt['last_ppl'] - LOCKED_ATTN_PPL:+.2f}")
-        print(f"ttt best ppl vs locked 5.23: {ttt['best_ppl'] - LOCKED_ATTN_PPL:+.2f}")
     if attn.get("n") and ttt.get("n"):
         delta = ttt["last_ppl"] - attn["last_ppl"]
-        print(f"last ppl delta vs metrics.jsonl attn (ttt - attn) = {delta:+.2f}  [ignore if attn log is the continue-fit]")
+        print(f"last ppl delta (ttt - attn) = {delta:+.2f}")
 
 
 if __name__ == "__main__":

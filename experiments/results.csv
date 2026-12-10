@@ -1,0 +1,2 @@
+config,seed,params,val_loss,val_ppl,gpu_hours,run_name,notes
+configs/baseline_attn.yaml,42,31000000,1.6460,5.23,0.0,20260905_attn_30M_seed42,Best snapshot from prototype/checkpoints/baseline-30m/metrics.jsonl at step 47750 (epoch 7)

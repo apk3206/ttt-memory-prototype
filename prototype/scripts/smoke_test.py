@@ -25,6 +25,28 @@ def run(mixer: str) -> None:
 if __name__ == "__main__":
     run("attn")
     run("ttt_linear")
+    cfg = ModelConfig(
+        vocab_size=128,
+        hidden_size=64,
+        intermediate_size=128,
+        num_layers=1,
+        num_heads=4,
+        mixer="ttt_linear",
+        ttt_mini_batch=8,
+        max_seq_len=32,
+        ttt_selective=True,
+    )
+    model = CausalLM(cfg)
+    tokens = torch.randint(0, 128, (1, 20))
+    loss = model.loss(tokens)
+    loss.backward()
+    mixer = model.blocks[0].mixer
+    with torch.no_grad():
+        scores = mixer.importance(model.embed(tokens))
+        write = torch.softmax(scores.squeeze(-1), dim=-1)
+    if not torch.allclose(write.sum(-1), torch.ones(1), atol=1e-4):
+        raise SystemExit("selective write must sum to 1 over the sequence chunk scores")
+    print(f"selective write max={write.max().item():.3f} keep={torch.sigmoid(mixer.keep_logit).mean().item():.3f}")
     full = CausalLM(ModelConfig(mixer="ttt_linear"))
     print(f"ttt_linear 30M config params={full.param_count():,}")
     if full.param_count() < 30_000_000:

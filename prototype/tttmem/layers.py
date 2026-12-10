@@ -54,7 +54,8 @@ class CausalAttention(nn.Module):
         self.rope = RotaryEmbedding(self.head_dim, cfg.max_seq_len, cfg.rope_theta)
         self.drop = nn.Dropout(cfg.dropout)
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
+    def forward(self, x: torch.Tensor, token_ids: torch.Tensor | None = None) -> torch.Tensor:
+        del token_ids
         batch, length, width = x.shape
         q, k, v = self.qkv(x).chunk(3, dim=-1)
         shape = (batch, length, self.heads, self.head_dim)
@@ -114,16 +115,33 @@ class TTTLinearMixer(nn.Module):
         token_idx = 1.0 / torch.arange(1, self.mini_batch + 1)
         self.register_buffer("token_idx", token_idx, persistent=False)
         self.learnable_token_idx = nn.Parameter(torch.zeros(self.mini_batch))
+        # Selective memory: tokens in a chunk compete to write. Keep is one
+        # scalar per head per chunk, so the gradient is not a 256-step product.
+        self.selective = cfg.ttt_selective
+        if self.selective:
+            self.importance = nn.Linear(cfg.hidden_size, 1, bias=True)
+            nn.init.zeros_(self.importance.weight)
+            nn.init.zeros_(self.importance.bias)
+            self.keep_logit = nn.Parameter(torch.full((self.heads,), 3.0))
+            self.register_buffer("keep_prior", torch.ones(cfg.vocab_size), persistent=False)
 
     def _heads(self, x: torch.Tensor) -> torch.Tensor:
         batch, length, _ = x.shape
         return x.view(batch, length, self.heads, self.head_dim).transpose(1, 2)
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
+    def forward(self, x: torch.Tensor, token_ids: torch.Tensor | None = None) -> torch.Tensor:
         batch, length, width = x.shape
+        scores = None
+        if self.selective:
+            scores = self.importance(x).squeeze(-1)
+            if token_ids is not None:
+                prior = self.keep_prior[token_ids.clamp(min=0, max=self.keep_prior.numel() - 1)]
+                scores = scores + prior.clamp_min(0.05).log().to(scores.dtype)
         pad = (self.mini_batch - length % self.mini_batch) % self.mini_batch
         if pad:
             x = F.pad(x, (0, 0, 0, pad))
+            if scores is not None:
+                scores = F.pad(scores, (0, pad), value=torch.finfo(scores.dtype).min)
         padded = x.shape[1]
         chunks = padded // self.mini_batch
 
@@ -147,12 +165,21 @@ class TTTLinearMixer(nn.Module):
             xq = q[:, :, sl]
             xk = k[:, :, sl]
             xv = v[:, :, sl]
+            if self.selective:
+                keep = torch.sigmoid(self.keep_logit).to(dtype=w.dtype).view(1, self.heads, 1, 1)
+                w = keep * w + (1.0 - keep) * self.W1.unsqueeze(0)
+                b = keep * b + (1.0 - keep) * self.b1.unsqueeze(0)
             token_eta = token_scale.view(1, 1, self.mini_batch, 1)
             eta = token_eta * ttt_lr_eta[:, :, :, sl]
 
             z1 = xk @ w + b
             target = xv - xk
             grad_z = _ln_fused_l2_bwd(z1, target, gamma, beta)
+            if self.selective:
+                # Softmax over the chunk: filler tokens share almost no write.
+                # Sum of writes equals mini_batch, so the step size stays stable.
+                write = torch.softmax(scores[:, sl].float(), dim=-1).to(grad_z.dtype)
+                grad_z = grad_z * (write * self.mini_batch)[:, None, :, None]
             attn = torch.tril(xq @ xk.transpose(-2, -1))
             b_bar = b - torch.tril(eta) @ grad_z
             z_bar = xq @ w - (eta * attn) @ grad_z + b_bar
@@ -187,7 +214,7 @@ class Block(nn.Module):
         self.mlp = SwiGLU(cfg)
         self.drop = nn.Dropout(cfg.dropout)
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        x = x + self.drop(self.mixer(self.norm1(x)))
+    def forward(self, x: torch.Tensor, token_ids: torch.Tensor | None = None) -> torch.Tensor:
+        x = x + self.drop(self.mixer(self.norm1(x), token_ids))
         x = x + self.drop(self.mlp(self.norm2(x)))
         return x

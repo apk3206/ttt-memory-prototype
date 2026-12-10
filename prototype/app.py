@@ -70,9 +70,7 @@ st.caption("Causal language model on TinyStories. This is next-token prediction,
 
 st.info(
     "A healthy model does **not** hit 99% accuracy. If token_match is huge and entropy is near zero, "
-    "the distribution collapsed (always the same tokens). That is a failure, not a win. "
-    "Phase 1 compares TTT-Linear 30M against the **old attention snapshot (val PPL 5.23)**, "
-    "not the epoch-19 continue-fit last.pt (PPL 7.00)."
+    "the distribution collapsed (always the same tokens). That is a failure, not a win."
 )
 
 run_name = st.sidebar.selectbox("Checkpoint", list(RUNS))

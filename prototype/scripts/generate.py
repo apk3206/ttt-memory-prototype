@@ -12,6 +12,7 @@ import torch
 from tokenizers import Tokenizer
 
 from tttmem.adapt import adapt
+from tttmem.ckpt import load_ckpt
 from tttmem.config import ModelConfig
 from tttmem.model import CausalLM
 
@@ -44,7 +45,7 @@ def sample(model: CausalLM, ids: torch.Tensor, n: int, temperature: float = 0.8)
 def main() -> None:
     args = parse_args()
     device = torch.device("cuda" if args.device == "auto" and torch.cuda.is_available() else (args.device if args.device != "auto" else "cpu"))
-    blob = torch.load(args.ckpt, map_location=device, weights_only=False)
+    blob = load_ckpt(args.ckpt, map_location=device)
     cfg: ModelConfig = blob["config"]
     model = CausalLM(cfg).to(device)
     model.load_state_dict(blob["model"])

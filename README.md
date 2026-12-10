@@ -1,7 +1,34 @@
-# TTT memory project
+# TTT Memory Prototype (`ttt-llm-project`)
 
-**Canonical code: [`prototype/`](prototype/).** Open that folder. Ignore nested `new_llm_architecture-main/` copies and `*.zip` files on disk.
+6-week benchmarked comparison of **Causal Attention Baseline** vs **Vanilla TTT-Linear (MSE inner loss + SGD inner updates)** vs **n-gram + TTT Hybrid** on TinyStories-v2 (~31M parameters, Kaggle 2× T4).
 
-Phase 1 (now): TTT-Linear 30M from scratch on Kaggle T4. Report vs attention val **PPL 5.23**, not epoch-19 `last.pt` (PPL 7.00).
+## Quickstart
 
-See [`LAYOUT.md`](LAYOUT.md) for the folder map and [`prototype/README.md`](prototype/README.md) for train commands.
+```bash
+pip install -r requirements.txt
+python -m unittest discover -s tests -v
+```
+
+### Train or Evaluate (Config-Driven)
+
+```bash
+# Attention Baseline (Gate G0 yardstick)
+python -m src.ttt.training.train --config configs/baseline_attn.yaml --override configs/kaggle_2xT4.yaml
+
+# Vanilla TTT-Linear (Gate G1 target)
+python -m src.ttt.training.train --config configs/ttt_linear.yaml --override configs/kaggle_2xT4.yaml
+
+# Evaluate a checkpoint
+python -m src.ttt.eval.eval_loss --config configs/baseline_attn.yaml --ckpt checkpoints/baseline_attn_30m/last.pt
+```
+
+## Project Structure
+
+- `configs/` — Experiment YAML configs (`baseline_attn.yaml`, `ttt_linear.yaml`, `kaggle_2xT4.yaml`, `ngram_ttt_hybrid.yaml`)
+- `src/ttt/` — Canonical modular implementation (`models/`, `data/`, `training/`, `eval/`, `utils/`)
+- `tests/` — Unit & smoke tests (positional encoding, causal attention, vanilla TTT-Linear inner MSE & outer backward, eval/ckpt)
+- `experiments/` — `results.csv` and `EXPERIMENT_LOG.md`
+- `notebooks/` — `kaggle_train.ipynb` and `analysis.ipynb`
+- `frozen/` — Scope-frozen concepts (`ttt_e2e/`, `gctt/`) untouched until after Gate G3
+- `docs/` — `decisions.md` and `report/`
+- `prototype/` — Earlier standalone prototype & `baseline-30m` TinyStories-v2 logs (**val_loss 1.646 / val_ppl 5.23**)

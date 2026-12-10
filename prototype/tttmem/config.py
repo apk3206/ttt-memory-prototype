@@ -15,6 +15,8 @@ class ModelConfig:
     mixer: str = "attn"  # attn | ttt_linear
     ttt_mini_batch: int = 16
     ttt_base_lr: float = 1.0
+    # Competitive write + one keep per chunk. Not three LSTM sigmoids.
+    ttt_selective: bool = True
 
 
 @dataclass
