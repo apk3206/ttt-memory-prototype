@@ -21,9 +21,12 @@ class ModelConfig:
     rope_theta: float = 10000.0
     rms_norm_eps: float = 1e-6
     dropout: float = 0.1
-    mixer: str = "attn"  # attn | ttt_linear
+    mixer: str = "attn"  # attn | ttt_linear | ngram_ttt_hybrid
     ttt_mini_batch: int = 16
     ttt_base_lr: float = 1.0
+    ngram_order: int = 2
+    ngram_smoothing: float = 0.1
+    ngram_table_path: str | None = None
 
 
 @dataclass

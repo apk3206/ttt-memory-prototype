@@ -190,6 +190,7 @@ prototype/data/
 prototype/kaggle_upload/
 **/*.pt
 prototype/checkpoints/**/last/
+data/ngram_tables/*.npy
 
 # ttt-llm-project data, checkpoints and large binaries
 data/*

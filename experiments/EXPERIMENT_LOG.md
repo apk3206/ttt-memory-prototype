@@ -12,5 +12,5 @@
 
 ## 2026-12-11 (Gate G1 Passed Early)
 - **Tried:** Trained 30M Vanilla TTT-Linear (`configs/ttt_linear.yaml` + `configs/kaggle_2xT4.yaml`, `batch_size=16/GPU x 2 T4`, `lr=6e-4`, `fp16`) for 10 epochs (`31,320` optimizer steps) on TinyStories-v2.
-- **What happened:** Trained stably with zero collapse (`collapsed=0.0`). Best val loss **`1.3894`** (`val_ppl=4.02`) at step 31,000; final epoch 10 val loss **`1.3899`** (`val_ppl=4.02`, `token_match=64.5%`). Beats Attention baseline (`val_loss=1.6460`, `val_ppl=5.23`).
-- **Next:** Run `long_context_eval` & `memory_bench`, then begin Week 4 (Phase 2: `ngram_builder.py` + `ngram_ttt_hybrid.py`).
+- **What happened:** Trained stably with zero collapse (`collapsed=0`). Full Kaggle eval (`kaggle_eval_and_bench.ipynb`): **`val_loss=1.3526`**, **`val_ppl=3.90`**, **`token_match=65.2%`**, **`entropy=1.158`**. Long-context adaptation across sequence positions: `pos=0: 3.8495` → `pos=63: 1.4201` → `pos=127: 1.8116` → `pos=254: 1.0095`. Clearly beats Attention baseline (`val_loss=1.6460`, `val_ppl=5.23`).
+- **Next:** Implement Phase 2 (`ngram_builder.py` + `ngram_ttt_hybrid.py`) and run Gate G2 hybrid training.

@@ -122,5 +122,11 @@ class CausalLM(nn.Module):
         return sum(p.numel() for p in self.parameters())
 
 
-def build_model(cfg: ModelConfig) -> CausalLM:
+def build_model(cfg: ModelConfig) -> nn.Module:
+    if cfg.mixer == "ngram_ttt_hybrid":
+        from dataclasses import replace
+        from .ngram_ttt_hybrid import NgramTTTHybrid
+
+        backbone_cfg = replace(cfg, mixer="ttt_linear")
+        return NgramTTTHybrid(cfg, CausalLM(backbone_cfg))
     return CausalLM(cfg)
