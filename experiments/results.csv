@@ -1,2 +1,3 @@
 config,seed,params,val_loss,val_ppl,gpu_hours,run_name,notes
 configs/baseline_attn.yaml,42,31000000,1.6460,5.23,0.0,20260905_attn_30M_seed42,Best snapshot from prototype/checkpoints/baseline-30m/metrics.jsonl at step 47750 (epoch 7)
+configs/ttt_linear.yaml,42,31675072,1.3894,4.02,0.0,20261211_ttt_linear_30M_seed42,10 epochs (step 31320) Vanilla TTT-Linear on Kaggle 2xT4 (best val @ step 31000; final @ step 31320: loss=1.3899 ppl=4.02 match=64.5%)
