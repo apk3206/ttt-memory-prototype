@@ -1,8 +1,11 @@
 # Shared Kaggle 2x T4 (16 GB VRAM each, Turing sm_75: fp16 only, no bf16)
+# Per-GPU batch_size=16 * 2 GPUs = global batch 32 (8,192 tokens/step) -> ~4x faster on T4
 train:
   seq_len: 256
-  batch_size: 4
-  grad_accum: 2
+  batch_size: 16
+  grad_accum: 1
+  lr: 6.0e-4
   amp: fp16
   grad_clip: 1.0
+  eval_batches: 16
   num_workers: 2
