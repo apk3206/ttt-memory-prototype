@@ -11,7 +11,7 @@
 | :--- | :--- | :--- | :--- |
 | **Phase 0:** Repository inspection & protection | N/A | **VERIFIED AND FIXED** | `audit/repository-verification` (`1617eb4`) |
 | **Phase 1:** "TTT state is not persistent across `forward()` calls" | **Confirmed** | **VERIFIED AND FIXED** | `fix/ttt-persistent-state` (`6ee0ded`) |
-| **Phase 2:** "Long-context evaluation uses independent 256-token windows" | **Confirmed** | **VERIFIED AND FIXED** | `fix/long-context-evaluation` (`83d8cb5`) |
+| **Phase 2:** "Long-context evaluation uses independent 256-token windows" | **Confirmed** | **VERIFIED AND FIXED** | `fix/long-context-evaluation` (`74894b5`) |
 | **Phase 3:** "n-gram table not saved in checkpoints; silent uniform fallback" | **Confirmed** | **VERIFIED AND FIXED** | `fix/ngram-checkpoint-persistence` (`5fd0fd8`) |
 | **Phase 4:** "Checkpoint resume is not exact (dataloader & RNG missing)" | **Confirmed** | **VERIFIED AND FIXED** | `fix/reproducible-training-resume` (`96f792c`) |
 | **Phase 5-6:** Git branch isolation & controlled benchmarking | N/A | **VERIFIED AND FIXED** | `integration/verified-ttt-research` (`b7035be`+) |
