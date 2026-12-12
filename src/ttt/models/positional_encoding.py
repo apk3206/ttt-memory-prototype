@@ -1,4 +1,4 @@
-"""Shared positional encodings: Sinusoidal (sin/cos) and Rotary (RoPE)."""
+"""Shared positional encodings: Sinusoidal (sin/cos) and Rotary (RoPE) with offset support."""
 
 from __future__ import annotations
 
@@ -22,12 +22,13 @@ class SinusoidalPositionalEncoding(nn.Module):
         pe[:, 1::2] = torch.cos(position * div_term)
         self.register_buffer("pe", pe, persistent=False)
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """Add positional encoding to (batch, seq_len, dim) embeddings."""
+    def forward(self, x: torch.Tensor, pos_offset: int = 0) -> torch.Tensor:
+        """Add positional encoding to (batch, seq_len, dim) embeddings starting at pos_offset."""
         length = x.shape[1]
-        if length > self.pe.shape[0]:
-            raise ValueError(f"Sequence length {length} exceeds max_seq_len={self.pe.shape[0]}")
-        return x + self.pe[:length].to(device=x.device, dtype=x.dtype).unsqueeze(0)
+        end = pos_offset + length
+        if pos_offset < 0 or end > self.pe.shape[0]:
+            raise ValueError(f"Position range [{pos_offset}, {end}) exceeds max_seq_len={self.pe.shape[0]}")
+        return x + self.pe[pos_offset:end].to(device=x.device, dtype=x.dtype).unsqueeze(0)
 
 
 class RotaryEmbedding(nn.Module):
@@ -43,12 +44,15 @@ class RotaryEmbedding(nn.Module):
         self.register_buffer("cos", freqs.cos(), persistent=False)
         self.register_buffer("sin", freqs.sin(), persistent=False)
 
-    def forward(self, q: torch.Tensor, k: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    def forward(
+        self, q: torch.Tensor, k: torch.Tensor, pos_offset: int = 0
+    ) -> tuple[torch.Tensor, torch.Tensor]:
         length = q.shape[-2]
-        if length > self.cos.shape[0]:
-            raise ValueError(f"Sequence length {length} exceeds max_seq_len={self.cos.shape[0]}")
-        cos = self.cos[:length].to(device=q.device, dtype=q.dtype)[None, None]
-        sin = self.sin[:length].to(device=q.device, dtype=q.dtype)[None, None]
+        end = pos_offset + length
+        if pos_offset < 0 or end > self.cos.shape[0]:
+            raise ValueError(f"Position range [{pos_offset}, {end}) exceeds max_seq_len={self.cos.shape[0]}")
+        cos = self.cos[pos_offset:end].to(device=q.device, dtype=q.dtype)[None, None]
+        sin = self.sin[pos_offset:end].to(device=q.device, dtype=q.dtype)[None, None]
 
         def rotate(t: torch.Tensor) -> torch.Tensor:
             t1, t2 = t[..., ::2], t[..., 1::2]
