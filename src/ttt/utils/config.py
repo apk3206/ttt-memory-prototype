@@ -24,6 +24,8 @@ class ModelConfig:
     mixer: str = "attn"  # attn | ttt_linear | ngram_ttt_hybrid
     ttt_mini_batch: int = 16
     ttt_base_lr: float = 1.0
+    ttt_selective: bool = False  # False = Vanilla TTT-Linear; True = Gensim selective-write ablation
+    keep_prior_path: str | None = None
     ngram_order: int = 2
     ngram_smoothing: float = 0.1
     ngram_table_path: str | None = None

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import torch
 from torch import nn
 from torch.nn import functional as F
@@ -73,8 +75,11 @@ class Block(nn.Module):
         self.mlp = SwiGLU(cfg)
         self.drop = nn.Dropout(cfg.dropout)
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        x = x + self.drop(self.mixer(self.norm1(x)))
+    def forward(self, x: torch.Tensor, token_ids: torch.Tensor | None = None) -> torch.Tensor:
+        if isinstance(self.mixer, TTTLinearLayer):
+            x = x + self.drop(self.mixer(self.norm1(x), token_ids=token_ids))
+        else:
+            x = x + self.drop(self.mixer(self.norm1(x)))
         x = x + self.drop(self.mlp(self.norm2(x)))
         return x
 
@@ -96,6 +101,16 @@ class CausalLM(nn.Module):
         self.lm_head = nn.Linear(cfg.hidden_size, cfg.vocab_size, bias=False)
         self.lm_head.weight = self.embed.weight
         self.apply(self._init_weights)
+        if cfg.keep_prior_path and Path(cfg.keep_prior_path).is_file():
+            self.load_keep_prior(cfg.keep_prior_path)
+
+    def load_keep_prior(self, path: str | Path) -> None:
+        import numpy as np
+
+        prior = torch.from_numpy(np.load(path)).float()
+        for block in self.blocks:
+            if hasattr(block.mixer, "keep_prior"):
+                block.mixer.keep_prior.copy_(prior.to(block.mixer.keep_prior.device))
 
     def _init_weights(self, module: nn.Module) -> None:
         if isinstance(module, (nn.Linear, nn.Embedding)):
@@ -108,7 +123,7 @@ class CausalLM(nn.Module):
         if self.pos_enc is not None:
             x = self.pos_enc(x)
         for block in self.blocks:
-            x = block(x)
+            x = block(x, token_ids=input_ids)
         return self.lm_head(self.norm(x))
 
     def loss(self, input_ids: torch.Tensor) -> torch.Tensor:

@@ -1,7 +1,7 @@
-# GCTT (Frozen Concept Notes)
+# GCTT (Post-G3 Starter Prototype)
 
-GCTT stays a **concept** for the 6-week project; no code is placed in `src/ttt/` before Gate G3 (Jan 15, 2027).
+Includes `losses.py` implementing the **4 GCTT inner-loop loss types** (`mse`, `huber`, `cosine`, `contrastive`):
 
-Planned concept notes (to be expanded after G3):
-- 4 inner-loop loss types under consideration.
-- Optional Day 41 stretch: pick the first GCTT loss type to prototype.
+```bash
+python frozen/gctt/losses.py
+```
