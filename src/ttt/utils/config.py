@@ -28,7 +28,10 @@ class ModelConfig:
     keep_prior_path: str | None = None
     ngram_order: int = 2
     ngram_smoothing: float = 0.1
+    ngram_backoff: str = "none"
     ngram_table_path: str | None = None
+    tokenizer_hash: str | None = None
+    allow_uniform_ngram_fallback: bool = False
 
 
 @dataclass

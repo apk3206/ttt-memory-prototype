@@ -1,4 +1,4 @@
-"""Shared Transformer backbone and CausalAttention baseline."""
+"""Shared Transformer backbone, CausalAttention baseline, and persistent-state CausalLM."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from torch.nn import functional as F
 
 from ..utils.config import ModelConfig
 from .positional_encoding import RotaryEmbedding, SinusoidalPositionalEncoding
-from .ttt_linear import TTTLinearLayer
+from .ttt_linear import TTTLinearLayer, TTTState
 
 
 class RMSNorm(nn.Module):
@@ -37,13 +37,13 @@ class CausalAttention(nn.Module):
         self.rope = RotaryEmbedding(self.head_dim, cfg.max_seq_len, cfg.rope_theta) if cfg.pos_encoding == "rope" else None
         self.drop = nn.Dropout(cfg.dropout)
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
+    def forward(self, x: torch.Tensor, pos_offset: int = 0) -> torch.Tensor:
         batch, length, width = x.shape
         q, k, v = self.qkv(x).chunk(3, dim=-1)
         shape = (batch, length, self.heads, self.head_dim)
         q, k, v = (z.view(shape).transpose(1, 2) for z in (q, k, v))
         if self.rope is not None:
-            q, k = self.rope(q, k)
+            q, k = self.rope(q, k, pos_offset=pos_offset)
         y = F.scaled_dot_product_attention(
             q, k, v, is_causal=True, dropout_p=self.drop.p if self.training else 0.0
         )
@@ -70,22 +70,45 @@ class Block(nn.Module):
         elif cfg.mixer == "ttt_linear":
             self.mixer = TTTLinearLayer(cfg)
         else:
-            raise ValueError(f"Unsupported mixer {cfg.mixer!r} in Weeks 1-3 (use 'attn' or 'ttt_linear')")
+            raise ValueError(f"Unsupported mixer {cfg.mixer!r} (use 'attn' or 'ttt_linear')")
         self.norm2 = RMSNorm(cfg.hidden_size, cfg.rms_norm_eps)
         self.mlp = SwiGLU(cfg)
         self.drop = nn.Dropout(cfg.dropout)
 
-    def forward(self, x: torch.Tensor, token_ids: torch.Tensor | None = None) -> torch.Tensor:
+    def forward(
+        self,
+        x: torch.Tensor,
+        token_ids: torch.Tensor | None = None,
+        state: TTTState | None = None,
+        return_state: bool = False,
+        pos_offset: int = 0,
+        update_memory: bool = True,
+    ) -> torch.Tensor | tuple[torch.Tensor, TTTState | None]:
+        next_state: TTTState | None = None
         if isinstance(self.mixer, TTTLinearLayer):
-            x = x + self.drop(self.mixer(self.norm1(x), token_ids=token_ids))
+            mixed = self.mixer(
+                self.norm1(x),
+                token_ids=token_ids,
+                state=state,
+                return_state=return_state,
+                pos_offset=pos_offset,
+                update_memory=update_memory,
+            )
+            if return_state:
+                m_out, next_state = mixed
+            else:
+                m_out = mixed
         else:
-            x = x + self.drop(self.mixer(self.norm1(x)))
+            m_out = self.mixer(self.norm1(x), pos_offset=pos_offset)
+        x = x + self.drop(m_out)
         x = x + self.drop(self.mlp(self.norm2(x)))
+        if return_state:
+            return x, next_state
         return x
 
 
 class CausalLM(nn.Module):
-    """Unified Causal Language Model supporting Attention baseline and Vanilla TTT-Linear."""
+    """Unified Causal Language Model supporting Attention baseline and persistent-state TTT-Linear."""
 
     def __init__(self, cfg: ModelConfig):
         super().__init__()
@@ -118,20 +141,125 @@ class CausalLM(nn.Module):
             if isinstance(module, nn.Linear) and module.bias is not None:
                 nn.init.zeros_(module.bias)
 
-    def forward(self, input_ids: torch.Tensor) -> torch.Tensor:
+    def init_state(
+        self, batch_size: int, device: torch.device | None = None, dtype: torch.dtype | None = None
+    ) -> list[TTTState | None]:
+        return [
+            block.mixer.init_state(batch_size, device=device, dtype=dtype)
+            if isinstance(block.mixer, TTTLinearLayer)
+            else None
+            for block in self.blocks
+        ]
+
+    def detach_state(self, state: list[TTTState | None] | None) -> list[TTTState | None] | None:
+        if state is None:
+            return None
+        return [
+            TTTLinearLayer.detach_state(s) if s is not None else None
+            for s in state
+        ]
+
+    def reset_state(
+        self, state: list[TTTState | None] | None, reset_mask: torch.Tensor | None = None
+    ) -> list[TTTState | None] | None:
+        if state is None:
+            return None
+        return [
+            block.mixer.reset_state(s, reset_mask=reset_mask)
+            if isinstance(block.mixer, TTTLinearLayer) and s is not None
+            else None
+            for block, s in zip(self.blocks, state)
+        ]
+
+    def forward(
+        self,
+        input_ids: torch.Tensor,
+        state: list[TTTState | None] | None = None,
+        return_state: bool = False,
+        pos_offset: int = 0,
+        update_memory: bool = True,
+    ) -> torch.Tensor | tuple[torch.Tensor, list[TTTState | None]]:
         x = self.embed(input_ids)
         if self.pos_enc is not None:
-            x = self.pos_enc(x)
-        for block in self.blocks:
-            x = block(x, token_ids=input_ids)
-        return self.lm_head(self.norm(x))
+            x = self.pos_enc(x, pos_offset=pos_offset)
+        next_states: list[TTTState | None] = []
+        for idx, block in enumerate(self.blocks):
+            layer_state = state[idx] if state is not None else None
+            out = block(
+                x,
+                token_ids=input_ids,
+                state=layer_state,
+                return_state=return_state,
+                pos_offset=pos_offset,
+                update_memory=update_memory,
+            )
+            if return_state:
+                x, next_layer_state = out
+                next_states.append(next_layer_state)
+            else:
+                x = out
+        logits = self.lm_head(self.norm(x))
+        if return_state:
+            return logits, next_states
+        return logits
 
-    def loss(self, input_ids: torch.Tensor) -> torch.Tensor:
-        logits = self(input_ids)
-        return F.cross_entropy(
+    @torch.no_grad()
+    def generate(
+        self,
+        prompt_ids: torch.Tensor,
+        max_new_tokens: int,
+        use_state: bool = True,
+    ) -> tuple[torch.Tensor, list[TTTState | None] | None]:
+        """Greedy autoregressive generation carrying TTT state between tokens when use_state=True."""
+        was_training = self.training
+        self.eval()
+        generated = prompt_ids
+        state = None
+        if use_state and any(isinstance(b.mixer, TTTLinearLayer) for b in self.blocks):
+            logits, state = self(prompt_ids, state=None, return_state=True, pos_offset=0)
+            next_tok = logits[:, -1:].argmax(dim=-1)
+            generated = torch.cat([generated, next_tok], dim=1)
+            for step in range(1, max_new_tokens):
+                pos = prompt_ids.shape[1] + step - 1
+                logits, state = self(next_tok, state=state, return_state=True, pos_offset=pos)
+                next_tok = logits[:, -1:].argmax(dim=-1)
+                generated = torch.cat([generated, next_tok], dim=1)
+        else:
+            for _ in range(max_new_tokens):
+                ctx = generated[:, -self.cfg.max_seq_len :]
+                logits = self(ctx)
+                next_tok = logits[:, -1:].argmax(dim=-1)
+                generated = torch.cat([generated, next_tok], dim=1)
+        if was_training:
+            self.train()
+        return generated, state
+
+    def loss(
+        self,
+        input_ids: torch.Tensor,
+        state: list[TTTState | None] | None = None,
+        return_state: bool = False,
+        pos_offset: int = 0,
+        update_memory: bool = True,
+    ) -> torch.Tensor | tuple[torch.Tensor, list[TTTState | None]]:
+        out = self(
+            input_ids,
+            state=state,
+            return_state=return_state,
+            pos_offset=pos_offset,
+            update_memory=update_memory,
+        )
+        if return_state:
+            logits, next_state = out
+        else:
+            logits, next_state = out, None
+        loss = F.cross_entropy(
             logits[:, :-1].float().reshape(-1, logits.size(-1)),
             input_ids[:, 1:].reshape(-1),
         )
+        if return_state:
+            return loss, next_state
+        return loss
 
     def param_count(self) -> int:
         return sum(p.numel() for p in self.parameters())
