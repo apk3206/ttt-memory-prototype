@@ -12,3 +12,7 @@
 ## 2026-12-11 — Entry 2 (Gate G1 Passed): Vanilla TTT-Linear 30M Reference Locked
 - **Result:** 10 epochs (`31,320` steps) on Kaggle 2×T4 (`bs=16/GPU`, `lr=6e-4`, `fp16`) reached **`val_loss=1.3894` / `val_ppl=4.02`** (`token_match=64.5%`, `collapsed=0`), beating the Attention baseline (`val_loss=1.6460` / `val_ppl=5.23`).
 - **Decision:** Gate G1 is passed; proceed to **Phase 2 (Week 4: n-gram + TTT hybrid)** while keeping `ttt_linear_30m` as the Phase 1 reference.
+
+## 2026-12-12 — Entry 3 (Gate G2 Recorded): n-gram + TTT Hybrid vs Vanilla TTT-Linear
+- **Result:** Static 8k bigram floor is `val_loss=3.7665 / val_ppl=43.23`. The gated hybrid reached **`val_loss=1.3843 / val_ppl=4.00`** at step 25,000 (`1.3994 / 4.06` at step 31,000).
+- **Decision:** Gate G2 recorded. Pure Vanilla TTT-Linear (`3.90` PPL) remains slightly stronger than the static bigram hybrid (`4.00` PPL) at 30M scale on TinyStories-v2, while both clearly outperform Attention (`5.23` PPL). Proceed to Phase 3 & 4 (demo + final report).

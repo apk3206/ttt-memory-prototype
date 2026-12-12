@@ -1,34 +1,46 @@
 # TTT Memory Prototype (`ttt-llm-project`)
 
-6-week benchmarked comparison of **Causal Attention Baseline** vs **Vanilla TTT-Linear (MSE inner loss + SGD inner updates)** vs **n-gram + TTT Hybrid** on TinyStories-v2 (~31M parameters, Kaggle 2× T4).
+Benchmarked comparison of **Causal Attention Baseline** vs **Vanilla TTT-Linear (MSE inner loss + SGD inner updates)** vs **n-gram + TTT Hybrid** on TinyStories-v2 (~31M parameters, Kaggle 2× T4).
 
-## Quickstart
+## Results Summary (`experiments/results.csv`)
+
+| Model | Params | Best Val Loss | Best Val PPL | Status |
+| :--- | ---: | ---: | ---: | :--- |
+| **Attention Baseline** | 31,000,000 | 1.6460 | 5.23 | Gate G0 Locked |
+| **Vanilla TTT-Linear** | 31,675,072 | **1.3526** | **3.90** | **Gate G1 Passed** |
+| **n-gram + TTT Hybrid** | 31,675,585 | 1.3843 | 4.00 | Gate G2 Recorded |
+
+Full report: [docs/report/FINAL_REPORT.md](docs/report/FINAL_REPORT.md)
+
+## Quickstart & Exact Reproduce Commands
 
 ```bash
 pip install -r requirements.txt
 python -m unittest discover -s tests -v
-```
 
-### Train or Evaluate (Config-Driven)
+# 1. Attention Baseline (Gate G0)
+torchrun --standalone --nproc_per_node=2 -m src.ttt.training.train --config configs/baseline_attn.yaml --override configs/kaggle_2xT4.yaml
 
-```bash
-# Attention Baseline (Gate G0 yardstick)
-python -m src.ttt.training.train --config configs/baseline_attn.yaml --override configs/kaggle_2xT4.yaml
+# 2. Vanilla TTT-Linear (Gate G1)
+torchrun --standalone --nproc_per_node=2 -m src.ttt.training.train --config configs/ttt_linear.yaml --override configs/kaggle_2xT4.yaml
 
-# Vanilla TTT-Linear (Gate G1 target)
-python -m src.ttt.training.train --config configs/ttt_linear.yaml --override configs/kaggle_2xT4.yaml
+# 3. n-gram + TTT Hybrid (Gate G2)
+python -m src.ttt.data.ngram_builder --train-data prototype/data/tinystories-v2/train.npy --val-data prototype/data/tinystories-v2/validation.npy --out data/ngram_tables/bigram_8k.npy
+torchrun --standalone --nproc_per_node=2 -m src.ttt.training.train --config configs/ngram_ttt_hybrid.yaml --override configs/kaggle_2xT4.yaml
 
-# Evaluate a checkpoint
-python -m src.ttt.eval.eval_loss --config configs/baseline_attn.yaml --ckpt checkpoints/baseline_attn_30m/last.pt
+# 4. Evaluate, Demo & Report Figures (Gate G3)
+python -m src.ttt.eval.eval_loss --config configs/ttt_linear.yaml --ckpt checkpoints/ttt_linear_30m/last.pt
+python demo/long_context_demo.py --seq-lens 128 256 512 1024 --batch-size 1
+python -m src.ttt.eval.generate_report_figures
 ```
 
 ## Project Structure
 
-- `configs/` — Experiment YAML configs (`baseline_attn.yaml`, `ttt_linear.yaml`, `kaggle_2xT4.yaml`, `ngram_ttt_hybrid.yaml`)
-- `src/ttt/` — Canonical modular implementation (`models/`, `data/`, `training/`, `eval/`, `utils/`)
-- `tests/` — Unit & smoke tests (positional encoding, causal attention, vanilla TTT-Linear inner MSE & outer backward, eval/ckpt)
+- `configs/` — `baseline_attn.yaml`, `ttt_linear.yaml`, `ngram_ttt_hybrid.yaml`, `kaggle_2xT4.yaml`
+- `src/ttt/` — Canonical modular package (`models/`, `data/`, `training/`, `eval/`, `utils/`)
+- `tests/` — 14 unit & smoke tests (`test_positional_encoding`, `test_attention_baseline`, `test_ttt_linear`, `test_ngram_hybrid`, `test_eval_and_ckpt`)
+- `notebooks/` — Kaggle & analysis notebooks (`kaggle_data_prep`, `kaggle_train_baseline`, `kaggle_train_ttt_linear`, `kaggle_train_hybrid`, `kaggle_eval_and_bench`, `analysis`)
+- `demo/` — `long_context_demo.py` (memory & throughput scaling across all 3 models)
 - `experiments/` — `results.csv` and `EXPERIMENT_LOG.md`
-- `notebooks/` — `kaggle_train.ipynb` and `analysis.ipynb`
+- `docs/` — `decisions.md`, `project_plan.docx`, `report/FINAL_REPORT.md`, and generated PNG figures
 - `frozen/` — Scope-frozen concepts (`ttt_e2e/`, `gctt/`) untouched until after Gate G3
-- `docs/` — `decisions.md` and `report/`
-- `prototype/` — Earlier standalone prototype & `baseline-30m` TinyStories-v2 logs (**val_loss 1.646 / val_ppl 5.23**)

@@ -1,5 +1,9 @@
 # Long-Context & Memory-vs-Length Demo
 
-Planned for **Week 5 (Sat 9 Jan 2027)**:
-- Compare peak GPU memory and inference tokens/s against input sequence length for Attention baseline vs. TTT-Linear vs. n-gram + TTT hybrid.
-- Evaluate on PG-19 validation/test books (`long_context_eval.py`, `memory_bench.py`).
+Run end-to-end across all three architectures (Attention Baseline, Vanilla TTT-Linear, and n-gram + TTT Hybrid):
+
+```bash
+python demo/long_context_demo.py --seq-lens 128 256 512 1024 --batch-size 1
+```
+
+Prints parameter counts, throughput (`tok/s`), and peak GPU VRAM (`peak_gb`) across sequence lengths.

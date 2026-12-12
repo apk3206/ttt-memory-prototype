@@ -1,3 +1,4 @@
 config,seed,params,val_loss,val_ppl,gpu_hours,run_name,notes
 configs/baseline_attn.yaml,42,31000000,1.6460,5.23,0.0,20260905_attn_30M_seed42,Best snapshot from prototype/checkpoints/baseline-30m/metrics.jsonl at step 47750 (epoch 7)
 configs/ttt_linear.yaml,42,31675072,1.3526,3.90,0.0,20261211_ttt_linear_30M_seed42,10 epochs (step 31320) Vanilla TTT-Linear on Kaggle 2xT4; full eval: loss=1.3526 ppl=3.90 match=65.2% pos0=3.85->pos254=1.01
+configs/ngram_ttt_hybrid.yaml,42,31675585,1.3843,4.00,0.0,20261212_ngram_ttt_hybrid_30M_seed42,10 epochs (~31k steps) n-gram + Vanilla TTT-Linear hybrid on Kaggle 2xT4 (best @ step 25000: loss=1.3843 ppl=4.00; step 31000: loss=1.3994 ppl=4.06)
