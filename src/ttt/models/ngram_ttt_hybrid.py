@@ -1,19 +1,22 @@
-"""Phase 2 (Week 4): n-gram + Vanilla TTT-Linear hybrid via gated logit interpolation."""
+"""Phase 2/3: n-gram + Vanilla TTT-Linear hybrid with persistent state and persistent checkpoint table."""
 
 from __future__ import annotations
 
+import warnings
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import torch
 from torch import nn
 from torch.nn import functional as F
 
+from ..data.ngram_builder import compute_array_sha256, load_ngram_table
 from ..utils.config import ModelConfig
 
 
 class NgramTTTHybrid(nn.Module):
-    """Combines a CausalLM (TTT-Linear) backbone with a static bigram log-prob table via a learned token gate."""
+    """Combines a persistent-state CausalLM (TTT-Linear) backbone with a persistent bigram table."""
 
     def __init__(self, cfg: ModelConfig, backbone: nn.Module):
         super().__init__()
@@ -23,18 +26,46 @@ class NgramTTTHybrid(nn.Module):
         nn.init.zeros_(self.mix_gate.weight)
         nn.init.constant_(self.mix_gate.bias, -2.0)
 
-        table = self._load_or_init_table(cfg)
-        self.register_buffer("ngram_log_probs", table, persistent=False)
+        table, metadata = self._load_table_strict(cfg)
+        self.ngram_metadata: dict[str, Any] = metadata
+        self.register_buffer("ngram_log_probs", table, persistent=True)
 
     @staticmethod
-    def _load_or_init_table(cfg: ModelConfig) -> torch.Tensor:
+    def _load_table_strict(cfg: ModelConfig) -> tuple[torch.Tensor, dict[str, Any]]:
         path = Path(cfg.ngram_table_path) if cfg.ngram_table_path else None
         if path is not None and path.is_file():
-            arr = np.load(path)
-            if arr.shape != (cfg.vocab_size, cfg.vocab_size):
-                raise ValueError(f"n-gram table shape {arr.shape} != ({cfg.vocab_size}, {cfg.vocab_size})")
-            return torch.from_numpy(arr)
-        return torch.full((cfg.vocab_size, cfg.vocab_size), -float(np.log(cfg.vocab_size)), dtype=torch.float16)
+            arr, manifest = load_ngram_table(
+                path,
+                expected_vocab_size=cfg.vocab_size,
+                expected_tokenizer_hash=cfg.tokenizer_hash,
+                require_manifest=True,
+            )
+            return torch.from_numpy(arr), manifest
+
+        if cfg.allow_uniform_ngram_fallback:
+            warnings.warn(
+                f"n-gram table missing ({path}); using explicit uniform fallback as configured.",
+                RuntimeWarning,
+                stacklevel=2,
+            )
+            uniform = torch.full((cfg.vocab_size, cfg.vocab_size), -float(np.log(cfg.vocab_size)), dtype=torch.float16)
+            meta = {
+                "format_version": "1.0",
+                "order": cfg.ngram_order,
+                "vocab_size": cfg.vocab_size,
+                "smoothing": cfg.ngram_smoothing,
+                "backoff": cfg.ngram_backoff,
+                "tokenizer_hash": cfg.tokenizer_hash,
+                "sha256": compute_array_sha256(uniform.numpy()),
+                "fallback": "uniform",
+            }
+            return uniform, meta
+
+        raise FileNotFoundError(
+            f"n-gram table missing or unset (ngram_table_path={cfg.ngram_table_path!r}). "
+            "Refusing to silently fall back to a uniform distribution; build the table with "
+            "src.ttt.data.ngram_builder or set allow_uniform_ngram_fallback=True explicitly."
+        )
 
     def init_state(self, batch_size: int, device: torch.device | None = None, dtype: torch.dtype | None = None):
         return self.backbone.init_state(batch_size, device=device, dtype=dtype)
