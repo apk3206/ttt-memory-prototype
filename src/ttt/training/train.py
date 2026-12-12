@@ -1,4 +1,4 @@
-"""Unified config-driven training entry point (single GPU/CPU or multi-GPU DDP via torchrun)."""
+"""Unified config-driven training entry point with exact deterministic checkpoint resume."""
 
 from __future__ import annotations
 
@@ -7,21 +7,21 @@ import math
 import os
 import time
 from pathlib import Path
+from typing import Any
 
 import torch
 import torch.distributed as dist
 from torch.amp import GradScaler, autocast
 from torch.nn.parallel import DistributedDataParallel as DDP
-from torch.utils.data import DataLoader
-from torch.utils.data.distributed import DistributedSampler
+from torch.utils.data import DataLoader, Subset
 
 from ..data.dataset import EpochChunks
 from ..eval.eval_loss import evaluate
 from ..models.attention_baseline import build_model
-from ..utils.config import load_config
+from ..utils.config import ExperimentConfig, load_config
 from ..utils.logging import append_jsonl, append_results_csv
 from ..utils.seed import set_seed
-from .checkpointing import find_run_ckpt, load_ckpt, save_ckpt
+from .checkpointing import find_run_ckpt, load_ckpt, restore_rng_state, save_ckpt
 from .optim import build_optimizer
 
 
@@ -47,10 +47,15 @@ def cosine_lr(step: int, total: int, warmup: int, peak: float, min_ratio: float 
     return peak * min_ratio + 0.5 * peak * (1.0 - min_ratio) * (1.0 + math.cos(math.pi * min(progress, 1.0)))
 
 
+def _build_epoch_perm(dataset_len: int, seed: int, epoch: int) -> list[int]:
+    gen = torch.Generator(device="cpu").manual_seed(seed + epoch * 10007)
+    return torch.randperm(dataset_len, generator=gen).tolist()
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, required=True)
-    parser.add_argument("--override", type=Path, default=None, help="Optional hardware config (e.g. configs/kaggle_2xT4.yaml)")
+    parser.add_argument("--override", type=Path, default=None)
     parser.add_argument("--out", type=Path, default=None)
     parser.add_argument("--resume", type=Path, default=None)
     parser.add_argument("--epochs", type=int, default=None)
@@ -60,35 +65,35 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--device", default="auto")
     parser.add_argument("--run-name", default=None)
     parser.add_argument("--log-csv", type=Path, default=Path("experiments/results.csv"))
-    parser.add_argument("--max-steps", type=int, default=None, help="Optional cap for smoke/debug runs")
+    parser.add_argument("--max-steps", type=int, default=None)
+    parser.add_argument("--ckpt-every", type=int, default=1000)
     return parser.parse_args()
 
 
-def main() -> None:
-    args = parse_args()
+def run_training(
+    cfg: ExperimentConfig,
+    *,
+    out_dir: Path,
+    resume: Path | None = None,
+    device_name: str = "auto",
+    run_name: str | None = None,
+    log_csv: Path | None = Path("experiments/results.csv"),
+    max_steps: int | None = None,
+    ckpt_every: int = 1000,
+    record_trace: bool = False,
+) -> dict[str, Any]:
     world_size = int(os.environ.get("WORLD_SIZE", "1"))
     local_rank = int(os.environ.get("LOCAL_RANK", "0"))
     is_ddp = world_size > 1
-    if is_ddp:
+    if is_ddp and not dist.is_initialized():
         backend = "nccl" if torch.cuda.is_available() else "gloo"
         dist.init_process_group(backend=backend)
         if torch.cuda.is_available():
             torch.cuda.set_device(local_rank)
     is_main = local_rank == 0
 
-    cfg = load_config(args.config, args.override)
-    if args.epochs is not None:
-        cfg.train.epochs = args.epochs
-    if args.lr is not None:
-        cfg.train.lr = args.lr
-    if args.batch_size is not None:
-        cfg.train.batch_size = args.batch_size
-    if args.grad_accum is not None:
-        cfg.train.grad_accum = args.grad_accum
-    out_dir = args.out or Path(cfg.out_dir)
-
     set_seed(cfg.train.seed + local_rank)
-    device = pick_device(args.device, local_rank)
+    device = pick_device(device_name, local_rank)
     amp = pick_amp(device, cfg.train.amp)
     amp_dtype = {"bf16": torch.bfloat16, "fp16": torch.float16}.get(amp, torch.float32)
 
@@ -106,7 +111,7 @@ def main() -> None:
 
     train_set = EpochChunks(cfg.data.train_path, cfg.train.seq_len)
     val_loader = None
-    if is_main and Path(cfg.data.val_path).exists():
+    if is_main and cfg.data.val_path and Path(cfg.data.val_path).exists():
         val_set = EpochChunks(cfg.data.val_path, cfg.train.seq_len)
         val_loader = DataLoader(val_set, batch_size=cfg.train.batch_size, shuffle=False, drop_last=True)
 
@@ -117,49 +122,77 @@ def main() -> None:
 
     start_step = 0
     start_epoch = 0
-    resume_path = args.resume or find_run_ckpt(out_dir)
+    resume_batch_idx = 0
+    resume_perm: list[int] | None = None
+
+    resume_path = resume or find_run_ckpt(out_dir)
     if resume_path and Path(resume_path).exists():
         blob = load_ckpt(resume_path, map_location=device)
+        if blob.get("world_size", 1) != world_size:
+            raise RuntimeError(
+                f"Exact resume requires matching world_size ({blob.get('world_size')} != {world_size})."
+            )
+        if blob.get("batch_size") is not None and blob["batch_size"] != cfg.train.batch_size:
+            raise RuntimeError(
+                f"Exact resume requires matching batch_size ({blob['batch_size']} != {cfg.train.batch_size})."
+            )
         raw_model.load_state_dict(blob["model"])
         optimizer.load_state_dict(blob["optimizer"])
-        start_step = int(blob["step"]) + 1
+        if blob.get("scaler") is not None:
+            scaler.load_state_dict(blob["scaler"])
+        start_step = int(blob["step"])
         start_epoch = int(blob.get("epoch", 0))
+        resume_batch_idx = int(blob.get("batch_idx", 0))
+        resume_perm = blob.get("epoch_perm")
+        restore_rng_state(blob.get("rng_state"))
         if is_main:
-            print(f"Resumed {resume_path} at step={start_step} epoch={start_epoch}", flush=True)
+            print(
+                f"Resumed {resume_path} at step={start_step} epoch={start_epoch} batch_idx={resume_batch_idx}",
+                flush=True,
+            )
 
-    if is_main:
-        out_dir.mkdir(parents=True, exist_ok=True)
-        print(
-            f"params={raw_model.param_count():,} mixer={cfg.model.mixer} pos={cfg.model.pos_encoding} "
-            f"world_size={world_size} bs/gpu={cfg.train.batch_size} accum={cfg.train.grad_accum} "
-            f"amp={amp} epochs={cfg.train.epochs} opt_steps/epoch={opt_steps_per_epoch} out={out_dir}",
-            flush=True,
-        )
+    out_dir.mkdir(parents=True, exist_ok=True)
     log_path = out_dir / "metrics.jsonl"
-
     t0 = time.time()
     global_step = start_step
     last_val: dict[str, float] | None = None
+    trace: dict[str, Any] = {"sample_ids": [], "losses": [], "lrs": []}
     model.train()
     pin = device.type == "cuda"
 
     for epoch in range(start_epoch, cfg.train.epochs):
-        sampler = DistributedSampler(train_set, num_replicas=world_size, rank=local_rank, shuffle=True, seed=cfg.train.seed) if is_ddp else None
-        if sampler is not None:
-            sampler.set_epoch(epoch)
+        epoch_perm = (
+            resume_perm
+            if (epoch == start_epoch and resume_perm is not None)
+            else _build_epoch_perm(len(train_set), cfg.train.seed, epoch)
+        )
+        # Rank-sharded deterministic slice of epoch_perm
+        rank_perm = epoch_perm[local_rank::world_size]
+        start_batch = resume_batch_idx if epoch == start_epoch else 0
+        start_sample = start_batch * cfg.train.batch_size
+        remaining_indices = rank_perm[start_sample:]
+
+        subset = Subset(train_set, remaining_indices)
+        dl_gen = torch.Generator(device="cpu").manual_seed(cfg.train.seed + epoch + local_rank)
         loader = DataLoader(
-            train_set,
+            subset,
             batch_size=cfg.train.batch_size,
-            shuffle=(sampler is None),
-            sampler=sampler,
+            shuffle=False,
             drop_last=True,
             num_workers=cfg.train.num_workers,
             pin_memory=pin,
             persistent_workers=(cfg.train.num_workers > 0),
+            generator=dl_gen,
         )
+
         optimizer.zero_grad(set_to_none=True)
         accum = 0
-        for batch in loader:
+        for local_b_idx, batch in enumerate(loader):
+            batch_idx = start_batch + local_b_idx
+            if record_trace:
+                s0 = start_sample + local_b_idx * cfg.train.batch_size
+                trace["sample_ids"].extend(rank_perm[s0 : s0 + cfg.train.batch_size])
+
             batch = batch.to(device, non_blocking=pin)
             with autocast(device_type=device.type, dtype=amp_dtype, enabled=amp != "off"):
                 logits = model(batch)
@@ -190,43 +223,105 @@ def main() -> None:
             optimizer.zero_grad(set_to_none=True)
             accum = 0
 
+            step_loss = float(loss.item() * cfg.train.grad_accum)
+            if record_trace:
+                trace["losses"].append(step_loss)
+                trace["lrs"].append(lr)
+
+            global_step += 1
+            next_batch_idx = batch_idx + 1
+
             if is_main:
                 if global_step % 100 == 0:
-                    append_jsonl(log_path, {"epoch": epoch, "step": global_step, "split": "train", "loss": float(loss.item() * cfg.train.grad_accum), "lr": lr})
+                    append_jsonl(log_path, {"epoch": epoch, "step": global_step, "split": "train", "loss": step_loss, "lr": lr})
                 if global_step % 500 == 0 and val_loader is not None:
                     last_val = evaluate(raw_model, val_loader, device, cfg.train.eval_batches)
                     append_jsonl(log_path, {"epoch": epoch, "step": global_step, "split": "val", **last_val})
-                    print(f"eval step={global_step:06d} val_loss={last_val['loss']:.4f} val_ppl={last_val['ppl']:.2f}", flush=True)
-                if global_step > 0 and global_step % 1000 == 0:
-                    save_ckpt(out_dir / "last.pt", raw_model, optimizer, global_step, epoch)
+                if ckpt_every > 0 and global_step % ckpt_every == 0:
+                    save_ckpt(
+                        out_dir / "last.pt",
+                        raw_model,
+                        optimizer,
+                        global_step,
+                        epoch,
+                        scaler=scaler,
+                        batch_idx=next_batch_idx,
+                        epoch_perm=epoch_perm,
+                        world_size=world_size,
+                        batch_size=cfg.train.batch_size,
+                        grad_accum=cfg.train.grad_accum,
+                    )
 
-            global_step += 1
-            if args.max_steps is not None and global_step >= args.max_steps:
+            if max_steps is not None and global_step >= max_steps:
                 break
 
-        if is_main:
-            save_ckpt(out_dir / "last.pt", raw_model, optimizer, global_step, epoch + 1)
-        if args.max_steps is not None and global_step >= args.max_steps:
+        if max_steps is not None and global_step >= max_steps:
             break
+
+        if is_main:
+            save_ckpt(
+                out_dir / "last.pt",
+                raw_model,
+                optimizer,
+                global_step,
+                epoch + 1,
+                scaler=scaler,
+                batch_idx=0,
+                epoch_perm=None,
+                world_size=world_size,
+                batch_size=cfg.train.batch_size,
+                grad_accum=cfg.train.grad_accum,
+            )
 
     if is_main and val_loader is not None:
         last_val = evaluate(raw_model, val_loader, device, cfg.train.eval_batches)
         append_jsonl(log_path, {"epoch": cfg.train.epochs, "step": global_step, "split": "val", **last_val})
-        if args.log_csv:
+        if log_csv is not None:
             gpu_hours = ((time.time() - t0) / 3600.0) * world_size
-            run_name = args.run_name or f"{cfg.model.mixer}_{raw_model.param_count() // 1_000_000}M_seed{cfg.train.seed}"
+            r_name = run_name or f"{cfg.model.mixer}_{raw_model.param_count() // 1_000_000}M_seed{cfg.train.seed}"
             append_results_csv(
-                args.log_csv,
-                config=str(args.config),
+                log_csv,
+                config="runtime",
                 seed=cfg.train.seed,
                 params=raw_model.param_count(),
                 val_loss=last_val["loss"],
                 val_ppl=last_val["ppl"],
                 gpu_hours=gpu_hours,
-                run_name=run_name,
+                run_name=r_name,
             )
 
-    if is_ddp:
+    return {
+        "model": raw_model,
+        "optimizer": optimizer,
+        "global_step": global_step,
+        "last_val": last_val,
+        "trace": trace,
+    }
+
+
+def main() -> None:
+    args = parse_args()
+    cfg = load_config(args.config, args.override)
+    if args.epochs is not None:
+        cfg.train.epochs = args.epochs
+    if args.lr is not None:
+        cfg.train.lr = args.lr
+    if args.batch_size is not None:
+        cfg.train.batch_size = args.batch_size
+    if args.grad_accum is not None:
+        cfg.train.grad_accum = args.grad_accum
+    out_dir = args.out or Path(cfg.out_dir)
+    run_training(
+        cfg,
+        out_dir=out_dir,
+        resume=args.resume,
+        device_name=args.device,
+        run_name=args.run_name,
+        log_csv=args.log_csv,
+        max_steps=args.max_steps,
+        ckpt_every=args.ckpt_every,
+    )
+    if dist.is_initialized():
         dist.destroy_process_group()
 
 
