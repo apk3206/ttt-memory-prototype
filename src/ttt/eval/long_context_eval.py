@@ -81,14 +81,12 @@ def evaluate_long_sequence(
     total_tokens = 0
     chunk_reports = []
     pos_offset = 0
+    prev_last_logit = None
 
-    for start in range(0, total_len - 1, chunk_len):
-        end = min(start + chunk_len + 1, total_len)
+    for start in range(0, total_len, chunk_len):
+        end = min(start + chunk_len, total_len)
         window = tokens[:, start:end]
-        if window.shape[1] < 2:
-            break
 
-        # Respect RoPE max_seq_len by wrapping pos_offset if needed for Attention, or using exact offset within max_seq_len
         max_pos = getattr(model.cfg, "max_seq_len", total_len)
         eff_offset = pos_offset if (stateful and pos_offset + window.shape[1] <= max_pos) else 0
 
@@ -101,9 +99,8 @@ def evaluate_long_sequence(
                 update_memory=update_memory,
             )
             state = model.detach_state(state)
-            # Reset state for any batch element that hit an EOS document boundary
             if eos_id is not None and state is not None:
-                hit_eos = (window[:, :-1] == eos_id).any(dim=1)
+                hit_eos = (window == eos_id).any(dim=1)
                 if hit_eos.any():
                     state = model.reset_state(state, reset_mask=hit_eos)
         else:
@@ -115,27 +112,37 @@ def evaluate_long_sequence(
                 update_memory=update_memory,
             )
 
-        shift_logits = logits[:, :-1].float()
-        shift_targets = window[:, 1:]
-        nll_sum = float(
-            F.cross_entropy(
-                shift_logits.reshape(-1, shift_logits.size(-1)),
-                shift_targets.reshape(-1),
-                reduction="sum",
-            ).item()
-        )
-        n_tok = int(shift_targets.numel())
-        total_nll += nll_sum
-        total_tokens += n_tok
-        chunk_loss = nll_sum / max(n_tok, 1)
-        chunk_reports.append({
-            "start": start,
-            "end": end - 1,
-            "tokens": n_tok,
-            "loss": chunk_loss,
-            "ppl": math.exp(min(chunk_loss, 20.0)),
-        })
-        pos_offset += window.shape[1] - 1
+        if prev_last_logit is not None:
+            shift_logits = torch.cat([prev_last_logit, logits[:, :-1]], dim=1).float()
+            shift_targets = window
+        else:
+            shift_logits = logits[:, :-1].float()
+            shift_targets = window[:, 1:]
+
+        prev_last_logit = logits[:, -1:] if stateful else None
+        if eos_id is not None and (window == eos_id).any():
+            prev_last_logit = None
+
+        if shift_targets.numel() > 0:
+            nll_sum = float(
+                F.cross_entropy(
+                    shift_logits.reshape(-1, shift_logits.size(-1)),
+                    shift_targets.reshape(-1),
+                    reduction="sum",
+                ).item()
+            )
+            n_tok = int(shift_targets.numel())
+            total_nll += nll_sum
+            total_tokens += n_tok
+            chunk_loss = nll_sum / max(n_tok, 1)
+            chunk_reports.append({
+                "start": start,
+                "end": end,
+                "tokens": n_tok,
+                "loss": chunk_loss,
+                "ppl": math.exp(min(chunk_loss, 20.0)),
+            })
+        pos_offset += window.shape[1]
 
     if device.type == "cuda":
         torch.cuda.synchronize(device)
