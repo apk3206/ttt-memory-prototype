@@ -1,0 +1,17 @@
+# Shared single-GPU pilot overrides. Mixer remains defined by the base config.
+model:
+  hidden_size: 256
+  intermediate_size: 768
+  num_layers: 4
+  num_heads: 4
+  max_seq_len: 512
+  dropout: 0.1
+train:
+  seq_len: 256
+  batch_size: 4
+  grad_accum: 4
+  epochs: 1
+  lr: 3.0e-4
+  amp: auto
+  num_workers: 0
+  eval_batches: 16

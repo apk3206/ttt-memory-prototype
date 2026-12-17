@@ -62,6 +62,8 @@ def evaluate(model, loader: DataLoader, device: torch.device, batches: int) -> d
     if count == 0:
         raise RuntimeError("evaluate() received no batches")
     out = {key: value / count for key, value in totals.items()}
+    # Perplexity is the exponential of aggregate mean NLL, not mean batch PPL.
+    out["ppl"] = float(math.exp(min(out["loss"], 20.0)))
     out["collapsed"] = 1.0 if out["collapsed"] >= 0.5 else 0.0
     return out
 

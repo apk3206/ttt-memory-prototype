@@ -199,8 +199,10 @@ class TTTLinearLayer(nn.Module):
             target = xv - xk
             grad_z = _ln_fused_l2_bwd(z1, target, gamma, beta)
             if self.selective and scores is not None:
-                write = torch.softmax(scores[:, sl].float(), dim=-1).to(grad_z.dtype)
-                grad_z = grad_z * (write * self.mini_batch)[:, None, :, None]
+                # Each write depends only on its own token. Normalizing across
+                # the chunk would expose future scores to earlier predictions.
+                write = (2.0 * torch.sigmoid(scores[:, sl].float())).to(grad_z.dtype)
+                grad_z = grad_z * write[:, None, :, None]
 
             attn = torch.tril(xq @ xk.transpose(-2, -1))
             b_bar = b - torch.tril(eta.to(grad_z.dtype)) @ grad_z

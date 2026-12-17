@@ -1,0 +1,16 @@
+# CPU/GPU smoke test only. Use a fresh output directory for each run.
+model:
+  hidden_size: 64
+  intermediate_size: 128
+  num_layers: 2
+  num_heads: 4
+  max_seq_len: 256
+  dropout: 0.0
+train:
+  seq_len: 64
+  batch_size: 2
+  grad_accum: 1
+  epochs: 1
+  amp: auto
+  num_workers: 0
+  eval_batches: 2

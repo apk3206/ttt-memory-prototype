@@ -44,3 +44,11 @@ python -m src.ttt.eval.generate_report_figures
 - `experiments/` — `results.csv` and `EXPERIMENT_LOG.md`
 - `docs/` — `decisions.md`, `project_plan.docx`, `report/FINAL_REPORT.md`, and generated PNG figures
 - `frozen/` — Scope-frozen concepts (`ttt_e2e/`, `gctt/`) untouched until after Gate G3
+
+## Kaggle experiments
+
+- [Stage 1 review](docs/research/STAGE1_REVIEW.md)
+- [Stage 1 notebook](notebooks/kaggle_stage1.ipynb)
+- [Stage 2 multi-seed notebook](notebooks/kaggle_stage2.ipynb)
+
+Attach the Stage 1 dataset bundle to the Stage 2 notebook. Set `RUN_TRAINING` to `True` after reviewing the GPU budget.
