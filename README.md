@@ -52,3 +52,7 @@ python -m src.ttt.eval.generate_report_figures
 - [Stage 2 multi-seed notebook](notebooks/kaggle_stage2.ipynb)
 
 Attach the Stage 1 dataset bundle to the Stage 2 notebook. Set `RUN_TRAINING` to `True` after reviewing the GPU budget.
+
+## Teacher demo
+
+See the [Stage 2 review and demo guide](docs/research/STAGE2_REVIEW_AND_DEMO.md) for the results, checkpoint setup and Stage 3 tasks. Launch the live app from the repository root with `python -m streamlit run demo/teacher_demo.py` after installing `requirements-demo.txt` and placing the Stage 2 checkpoints and tokenizer as described in the guide.

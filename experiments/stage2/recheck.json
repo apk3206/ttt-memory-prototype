@@ -1,0 +1,56 @@
+[
+  {
+    "model": "attn",
+    "seed": 42,
+    "rechecked_nll": 3.2853360548615456,
+    "recorded_nll": 3.2853264436125755,
+    "difference": 9.611248970031738e-06,
+    "seconds": 4.101415100041777,
+    "targets": 32768
+  },
+  {
+    "model": "ttt",
+    "seed": 42,
+    "rechecked_nll": 3.4474288523197174,
+    "recorded_nll": 3.447455585002899,
+    "difference": -2.6732683181762695e-05,
+    "seconds": 4.739700799982529,
+    "targets": 32768
+  },
+  {
+    "model": "attn",
+    "seed": 123,
+    "rechecked_nll": 3.2708421498537064,
+    "recorded_nll": 3.270837478339672,
+    "difference": 4.67151403427124e-06,
+    "seconds": 0.4765760999871418,
+    "targets": 32768
+  },
+  {
+    "model": "ttt",
+    "seed": 123,
+    "rechecked_nll": 3.453825145959854,
+    "recorded_nll": 3.453783370554447,
+    "difference": 4.1775405406951904e-05,
+    "seconds": 4.294144099985715,
+    "targets": 32768
+  },
+  {
+    "model": "attn",
+    "seed": 2026,
+    "rechecked_nll": 3.275327555835247,
+    "recorded_nll": 3.2753201946616173,
+    "difference": 7.361173629760742e-06,
+    "seconds": 0.535120900021866,
+    "targets": 32768
+  },
+  {
+    "model": "ttt",
+    "seed": 2026,
+    "rechecked_nll": 3.460525467991829,
+    "recorded_nll": 3.460544504225254,
+    "difference": -1.903623342514038e-05,
+    "seconds": 4.499352400016505,
+    "targets": 32768
+  }
+]
