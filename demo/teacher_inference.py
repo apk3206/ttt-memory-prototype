@@ -50,6 +50,8 @@ def load_tokenizer():
 
 @torch.inference_mode()
 def generate(model, tokenizer, prompt, count, temperature, seed, device):
+    if not 1 <= count < 256 or temperature < 0:
+        raise ValueError('Use 1 to 255 new tokens and a nonnegative temperature.')
     ids = tokenizer.encode(prompt, add_special_tokens=False).ids
     if not ids:
         raise ValueError('Enter a prompt with at least one token.')
@@ -60,6 +62,10 @@ def generate(model, tokenizer, prompt, count, temperature, seed, device):
     x = torch.tensor([ids], dtype=torch.long, device=device)
     generator = torch.Generator(device=device).manual_seed(seed)
     generated, candidates = [], []
+    special = tokenizer.get_added_tokens_decoder()
+    blocked = [i for i, token in special.items() if token.special and str(token) != '<eos>']
+    eos = {i for i, token in special.items() if token.special and str(token) == '<eos>'}
+    stopped = False
     if device.startswith('cuda'):
         torch.cuda.synchronize()
     start = time.perf_counter()
@@ -68,15 +74,31 @@ def generate(model, tokenizer, prompt, count, temperature, seed, device):
         if index == 0:
             probs = logits.softmax(-1)
             values, indices = probs.topk(5)
-            candidates = [(tokenizer.decode([int(i)]), float(v)) for v, i in zip(values, indices)]
+            candidates = []
+            for v, i in zip(values, indices):
+                token_id = int(i)
+                decoded = tokenizer.decode([token_id], skip_special_tokens=False)
+                visible = decoded.replace(' ', '␠').replace('\n', '↵').replace('\t', '⇥')
+                candidates.append({'Token ID': token_id,
+                                   'Token': json.dumps(visible, ensure_ascii=False),
+                                   'Vocabulary piece': tokenizer.id_to_token(token_id),
+                                   'Probability': float(v), 'Percent': float(v) * 100})
+        sampling_logits = logits.clone()
+        sampling_logits[blocked] = -torch.inf
         if temperature == 0:
-            token = logits.argmax().view(1, 1)
+            token = sampling_logits.argmax().view(1, 1)
         else:
-            values, indices = (logits / temperature).topk(40)
+            values, indices = (sampling_logits / temperature).topk(40)
             pick = torch.multinomial(values.softmax(-1), 1, generator=generator)
             token = indices[pick].view(1, 1)
-        generated.append(int(token.item()))
+        token_id = int(token.item())
+        if token_id in eos:
+            stopped = True
+            break
+        generated.append(token_id)
         x = torch.cat((x, token), dim=1)
     if device.startswith('cuda'):
         torch.cuda.synchronize()
-    return tokenizer.decode(generated), candidates, time.perf_counter() - start, truncated
+    return {'text': tokenizer.decode(ids + generated), 'candidates': candidates,
+            'seconds': time.perf_counter() - start, 'truncated': truncated,
+            'generated_tokens': len(generated), 'stopped_eos': stopped}

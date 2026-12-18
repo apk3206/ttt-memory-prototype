@@ -56,3 +56,5 @@ Attach the Stage 1 dataset bundle to the Stage 2 notebook. Set `RUN_TRAINING` to
 ## Teacher demo
 
 See the [Stage 2 review and demo guide](docs/research/STAGE2_REVIEW_AND_DEMO.md) for the results, checkpoint setup and Stage 3 tasks. Launch the live app from the repository root with `python -m streamlit run demo/teacher_demo.py` after installing `requirements-demo.txt` and placing the Stage 2 checkpoints and tokenizer as described in the guide.
+
+The [additional evaluation and training plan](docs/research/STAGE3_ACCURACY_PLAN.md) includes the larger validation study and the [Stage 3 Kaggle notebook](notebooks/kaggle_stage3_learning_rate.ipynb).

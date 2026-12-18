@@ -43,11 +43,13 @@ st.caption('Language modeling research · Stage 2 results and live generation')
 history = get_history()
 final = history[history['step'] == 1000]
 summary = final.groupby('model')['val_loss'].mean()
+spread = final.groupby('model')['val_loss'].std()
 cols = st.columns(3)
 cols[0].metric('Attention mean NLL', f"{summary['Attention']:.4f}")
 cols[1].metric('TTT mean NLL', f"{summary['TTT']:.4f}")
 cols[2].metric('TTT minus attention', f"{summary['TTT'] - summary['Attention']:+.4f}")
 st.caption('Three seeds · 4.096 million target tokens per run · lower NLL is better')
+st.caption(f"NLL across seeds, mean ± sample SD · Attention {summary['Attention']:.4f} ± {spread['Attention']:.4f} · TTT {summary['TTT']:.4f} ± {spread['TTT']:.4f}")
 
 results, live, plan = st.tabs(['Experiment results', 'Live generation', 'Next research tasks'])
 with results:
@@ -59,6 +61,17 @@ with results:
     st.subheader('Final results across seeds')
     st.dataframe(final[['model', 'seed', 'val_loss', 'val_ppl', 'elapsed_seconds', 'params']], hide_index=True)
     st.caption('Elapsed time includes evaluation and checkpoint overhead. Results use a fixed validation sample.')
+    extended_path = ROOT / 'experiments/stage2/extended/summary.json'
+    if extended_path.is_file():
+        extended = json.loads(extended_path.read_text(encoding='utf-8'))
+        st.subheader('Additional validation evaluation')
+        st.caption(f"{extended['windows']:,} windows · {extended['targets_per_run']:,} targets per run · float32")
+        extended_rows = pd.DataFrame(extended['runs'])
+        st.dataframe(extended_rows[['model', 'seed', 'nll', 'ppl', 'accuracy',
+                                    'mean_confidence', 'ece_10_bins']], hide_index=True)
+        lo, hi = extended['paired_bootstrap_95_interval']
+        st.write(f"Mean TTT minus attention NLL {extended['ttt_minus_attn_nll']:+.4f}, exploratory 95% interval [{lo:+.4f}, {hi:+.4f}].")
+        st.caption('Additional windows exclude the selection windows. Windows may share stories.')
 
 with live:
     st.subheader('Generate a story with trained checkpoints')
@@ -79,23 +92,27 @@ with live:
                     st.subheader(title)
                     with st.spinner('Loading checkpoint and generating…'):
                         model = get_model(kind, run_seed, device)
-                        text, top, seconds, truncated = generate(model, tokenizer, prompt, length,
-                                                                  temperature, run_seed, device)
-                    st.write(prompt)
-                    st.success(text or '(No visible text generated)')
-                    st.caption(f'{length} tokens in {seconds:.2f} s · {device}')
-                    if truncated:
+                        result = generate(model, tokenizer, prompt, length, temperature, run_seed, device)
+                    st.success(result['text'])
+                    st.caption(f"{result['generated_tokens']} tokens in {result['seconds']:.2f} s · {device}")
+                    if result['stopped_eos']:
+                        st.caption('Generation stopped at the end of a story.')
+                    if result['truncated']:
                         st.info('The prompt was shortened to fit the 256 token context.')
-                    st.write('Next token probabilities')
-                    st.dataframe(pd.DataFrame(top, columns=['Token', 'Probability']), hide_index=True)
+                    st.write('Next token probabilities before sampling')
+                    top = result['candidates']
+                    st.dataframe(pd.DataFrame(top), hide_index=True,
+                                 column_config={'Probability': st.column_config.NumberColumn(format='%.6f'),
+                                                'Percent': st.column_config.NumberColumn(format='%.2f%%')})
+                    st.caption(f"Top 5 total probability {sum(r['Percent'] for r in top):.2f}% · ␠ denotes a space.")
         except (ValueError, FileNotFoundError, RuntimeError) as exc:
             st.error(str(exc))
-    st.caption('Each step recomputes the available prefix. These small models are trained on TinyStories.')
+    st.caption('Each step recomputes the prefix. Sampling excludes padding, unknown and start tokens. The models are trained on TinyStories.')
 
 with plan:
     st.subheader('Stage 3 research tasks')
     st.markdown('''
-1. Re-evaluate saved checkpoints on the same validation windows and record the differences.
+1. Review the additional validation evaluation and its uncertainty.
 2. Fix streaming across partial mini-batches and verify generation matches full-prefix inference.
 3. Build a delayed recall task with random key and value pairs, then train and evaluate both models on it.
 4. Compare causal write gates and forgetting with matched training budgets.
