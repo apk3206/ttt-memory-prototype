@@ -1,5 +1,6 @@
 """Teacher presentation and live inference for the trained Stage 2 models."""
 import json
+import importlib
 from pathlib import Path
 import sys
 
@@ -9,7 +10,10 @@ import torch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from demo.teacher_inference import generate, load_teacher_model, load_tokenizer
+from demo import teacher_inference
+
+# Streamlit can retain imported modules when the app script is refreshed.
+importlib.reload(teacher_inference)
 
 st.set_page_config(page_title='TTT Memory Lab', layout='wide')
 torch.set_num_threads(2)
@@ -17,12 +21,12 @@ torch.set_num_threads(2)
 
 @st.cache_resource(max_entries=6)
 def get_model(kind, seed, device):
-    return load_teacher_model(kind, seed, device)
+    return teacher_inference.load_teacher_model(kind, seed, device)
 
 
 @st.cache_resource
 def get_tokenizer():
-    return load_tokenizer()
+    return teacher_inference.load_tokenizer()
 
 
 @st.cache_data
@@ -92,7 +96,7 @@ with live:
                     st.subheader(title)
                     with st.spinner('Loading checkpoint and generating…'):
                         model = get_model(kind, run_seed, device)
-                        result = generate(model, tokenizer, prompt, length, temperature, run_seed, device)
+                        result = teacher_inference.generate(model, tokenizer, prompt, length, temperature, run_seed, device)
                     st.success(result['text'])
                     st.caption(f"{result['generated_tokens']} tokens in {result['seconds']:.2f} s · {device}")
                     if result['stopped_eos']:
