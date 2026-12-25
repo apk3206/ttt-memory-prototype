@@ -1,0 +1,42 @@
+{
+  "model": "attn",
+  "gpu": "Tesla T4",
+  "torch": "2.11.0+cu130",
+  "cuda": "13.0",
+  "python": "3.13.16",
+  "precision": "fp16 autocast with GradScaler",
+  "batch": 4,
+  "accumulation": 4,
+  "length": 256,
+  "median_step_seconds": 0.059381068500016454,
+  "step_seconds": [
+    0.05968663999999535,
+    0.06127071299999898,
+    0.06021202499999845,
+    0.05898115100001178,
+    0.05920109900000625,
+    0.05981080399999428,
+    0.05904879700000265,
+    0.060269452,
+    0.06036633700000493,
+    0.05943611300000384,
+    0.062237130000028174,
+    0.05937799100001939,
+    0.05877640400001383,
+    0.059384146000013516,
+    0.05929151199995886,
+    0.060803868999983024,
+    0.05889581899998575,
+    0.05873584099998652,
+    0.05920817300000181,
+    0.059185156000012284
+  ],
+  "tokens_per_second": 68978.21314883993,
+  "peak_allocated_bytes": 283986944,
+  "phase_seconds": {
+    "forward_and_loss": 0.024132489000010082,
+    "backward": 0.0339594129999341,
+    "optimizer": 0.003210171999967315
+  },
+  "note": "Fresh random model, repeated real-data batch resident on GPU. Phase measurements synchronize separately. Excludes data transfer, evaluation and disk writes. Trace overhead is excluded from timings."
+}

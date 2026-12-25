@@ -31,6 +31,20 @@ The demo generates stories with both checkpoints and displays token probabilitie
 
 ## Reproduce the study
 
+The latest [final-budget review](docs/research/FINAL_BUDGET_FINDINGS.md) records
+best single-seed validation NLL of 2.8583 for attention and 2.8810 for TTT.
+The T4 computation profile found TTT approximately 18 times slower per step.
+The new [compiler and batch study](docs/research/COMPILE_BATCH_STUDY.md) provides
+[speed benchmarks](notebooks/01_compile_batch_benchmark.ipynb) and
+[training quality checks](notebooks/02_accuracy_verification.ipynb).
+Compiled GPU results are pending.
+
+The [Stage 3 and 4 audit](docs/research/STAGE34_AUDIT.md) records the latest
+learning-rate pilot and identifies reused Stage 2 checkpoint hashes in the
+Stage 4 exports. Run the Stage 5 learning-rate extension and then Stage 6
+confirmation using the notebooks in `notebooks/`. The pilot uses the same
+Stage 3 Kaggle dataset bundle.
+
 - [Stage 1 notebook](notebooks/kaggle_stage1.ipynb) runs the initial pilot.
 - [Stage 2 notebook](notebooks/kaggle_stage2.ipynb) runs the three seed comparison.
 - [Stage 3 notebook](notebooks/kaggle_stage3_learning_rate.ipynb) prepares a learning rate study. Set `RUN_TRAINING` to `True` to start.

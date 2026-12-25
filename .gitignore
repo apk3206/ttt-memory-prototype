@@ -209,3 +209,4 @@ checkpoints/
 *.npz
 *.npy
 *.parquet
+!web-demo/public/models/*.onnx

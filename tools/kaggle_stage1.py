@@ -51,6 +51,7 @@ def main():
     p.add_argument("--device", default="auto")
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--resume", action="store_true")
+    p.add_argument("--compile-mode", choices=['none', 'default', 'reduce-overhead'], default='none')
     args = p.parse_args()
     if min(args.steps, args.eval_every, args.eval_windows) < 1:
         p.error("steps, eval-every and eval-windows must be positive")
@@ -72,6 +73,8 @@ def main():
             "tokenizer_sha256": file_hash(cfg.data.tokenizer_path)}
     # Normalize tuples for comparison after serialization.
     spec = json.loads(json.dumps(spec))
+    if args.compile_mode != 'none':
+        spec['compile_mode'] = args.compile_mode
     args.out.mkdir(parents=True, exist_ok=True)
     latest = args.out / "last.pt"
     if latest.exists() and not args.resume:
@@ -94,6 +97,7 @@ def main():
         start, best = blob["step"], blob["best_val_loss"]
         restore_rng_state(blob["rng"])
     (args.out / "spec.json").write_text(json.dumps(spec, indent=2), encoding="utf-8")
+    forward_model = model if args.compile_mode == 'none' else torch.compile(model, mode=args.compile_mode)
     def save(step, path):
         save_atomic({"model": model.state_dict(), "optimizer": optimizer.state_dict(),
                      "scaler": scaler.state_dict(), "step": step, "best_val_loss": best,
@@ -106,7 +110,7 @@ def main():
         for j in range(0, len(val_ids), batch):
             x = windows(val, val_ids[j:j + batch], length, device)
             with torch.autocast(device_type=device.type, dtype=amp_dtype, enabled=use_amp):
-                logits = model(x[:, :-1])
+                logits = forward_model(x[:, :-1])
             total += F.cross_entropy(logits.float().reshape(-1, logits.size(-1)),
                                      x[:, 1:].reshape(-1), reduction="sum").item()
             count += x[:, 1:].numel()
@@ -135,7 +139,7 @@ def main():
                 ids.append(perm[index])
             x = windows(train, ids, length, device)
             with torch.autocast(device_type=device.type, dtype=amp_dtype, enabled=use_amp):
-                logits = model(x[:, :-1])
+                logits = forward_model(x[:, :-1])
                 loss = F.cross_entropy(logits.float().reshape(-1, logits.size(-1)),
                                        x[:, 1:].reshape(-1))
             loss_sum += loss.detach().item() / accum

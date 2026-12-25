@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TTT Memory Lab</title><link rel="stylesheet" href="style.css">
+<script defer src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/ort.min.js"></script>
+<script defer src="app.js"></script>
+</head>
+<body><main>
+<header><span class="eyebrow">RESEARCH DEMO · TINYSTORIES</span>
+<h1>TTT Memory Lab</h1><p>Compare a Transformer attention model with a Test-Time Training linear model using the same story prompt.</p>
+<a href="https://github.com/apk3206/ttt-memory-prototype">View research repository ↗</a></header>
+<section><h2>Matched experiment</h2><div class="metrics"><article><small>Attention NLL</small><strong>3.277</strong></article><article><small>TTT NLL</small><strong>3.454</strong></article><article><small>TTT − attention</small><strong>+0.177</strong></article></div>
+<p>Mean validation loss across three seeds. Lower is better. These small models were trained on 4,096,000 tokens per run. The demo uses seed 42 and a 64-token context window.</p></section>
+<section><h2>Generate a story</h2>
+<label for="prompt">Story prompt</label><textarea id="prompt" rows="4">Once upon a time, a little girl found a silver key in the forest.</textarea>
+<div class="controls"><label>New tokens <input id="count" type="number" min="1" max="24" value="12"></label>
+<label>Temperature <input id="temp" type="number" min="0" max="2" step="0.1" value="0.8"></label></div>
+<button id="generate">Generate with both models</button><p id="status" role="status">Models load in your browser on first use.</p>
+<div class="results"><article><h3>Attention</h3><div id="attn" class="output">Waiting for generation.</div></article><article><h3>TTT-Linear</h3><div id="ttt" class="output">Waiting for generation.</div></article></div>
+<p>Prompts stay in your browser. Each step recomputes the available prefix. Browser timings are not training benchmarks.</p></section>
+<section><h2>Give feedback</h2><p>Found a bug or have an experiment to suggest? Open a GitHub issue with your observations.</p>
+<a href="https://github.com/apk3206/ttt-memory-prototype/issues/new?title=Demo%20feedback" target="_blank" rel="noopener">Open a feedback issue ↗</a></section>
+</main></body></html>
