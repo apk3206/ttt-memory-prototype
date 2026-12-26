@@ -79,7 +79,10 @@ if RUN_TRAINING:
 else:
     print('Review the profiling parity results, select VARIANTS, then set RUN_TRAINING=True.')
 """
-    analysis = """import pandas as pd
+    analysis = """from pathlib import Path
+import json
+OUT = Path('/kaggle/working/speed_accuracy_runs')
+import pandas as pd
 rows=[]
 for p in OUT.glob('*/metrics.jsonl'):
     spec=json.loads((p.parent/'spec.json').read_text())
